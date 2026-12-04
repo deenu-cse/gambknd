@@ -1,5 +1,6 @@
 export const MARKET_TYPES = [
   'MATCH_WINNER',
+  'BOOKMAKER',
   'TOSS_WINNER',
   'INNINGS_TOTAL',
   'SESSION_RUNS',

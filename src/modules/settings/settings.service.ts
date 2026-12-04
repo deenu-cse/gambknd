@@ -7,6 +7,9 @@ export type PlatformSettings = Omit<ISettings, '_id' | 'defaultMarginsBps'> & { 
 const CACHE_TTL_MS = 5_000;
 let cache: { value: PlatformSettings; at: number } | undefined;
 
+/** Market types that existed before settings started recording knownMarketTypes. */
+const TYPES_BEFORE_KNOWN_LIST = DEFAULT_SETTINGS.knownMarketTypes.filter((t) => t !== 'BOOKMAKER');
+
 function toPlain(doc: ISettings & { defaultMarginsBps: unknown }): PlatformSettings {
   const margins = doc.defaultMarginsBps instanceof Map ? Object.fromEntries(doc.defaultMarginsBps as Map<string, number>) : doc.defaultMarginsBps;
   return {
@@ -22,6 +25,7 @@ function toPlain(doc: ISettings & { defaultMarginsBps: unknown }): PlatformSetti
     adminMaxAdjustment: doc.adminMaxAdjustment,
     staleThresholdMs: doc.staleThresholdMs,
     marketTypesEnabled: doc.marketTypesEnabled ?? DEFAULT_SETTINGS.marketTypesEnabled,
+    knownMarketTypes: doc.knownMarketTypes ?? TYPES_BEFORE_KNOWN_LIST,
     oneSidedThresholdBps: doc.oneSidedThresholdBps ?? DEFAULT_SETTINGS.oneSidedThresholdBps,
     shadingStartBps: doc.shadingStartBps ?? DEFAULT_SETTINGS.shadingStartBps,
     shadingMaxBoostBps: doc.shadingMaxBoostBps ?? DEFAULT_SETTINGS.shadingMaxBoostBps,
@@ -37,6 +41,25 @@ function toPlain(doc: ISettings & { defaultMarginsBps: unknown }): PlatformSetti
  * Returns the settings singleton, creating it with defaults on first use. Cached for 5s per process.
  * Reads only: the upsert runs outside any transaction, so hot paths never contend on this document.
  */
+/**
+ * Switches on market types this database hasn't seen before, once each. Runs at startup. A type
+ * already in knownMarketTypes is left alone, so an admin who switched it off keeps it off.
+ */
+export async function enableNewMarketTypes(): Promise<string[]> {
+  const doc = await Settings.findById('global').select('knownMarketTypes marketTypesEnabled').lean();
+  if (!doc) return [];
+  // A document from before knownMarketTypes existed had been offered every type except the newer ones.
+  const known = new Set(doc.knownMarketTypes ?? TYPES_BEFORE_KNOWN_LIST);
+  const fresh = DEFAULT_SETTINGS.knownMarketTypes.filter((t) => !known.has(t));
+  if (fresh.length === 0) return [];
+  await Settings.updateOne(
+    { _id: 'global' },
+    { $addToSet: { marketTypesEnabled: { $each: fresh }, knownMarketTypes: { $each: [...known, ...fresh] } } },
+  );
+  invalidateSettingsCache();
+  return fresh;
+}
+
 export async function getSettings(session?: ClientSession): Promise<PlatformSettings> {
   if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.value;
   let doc = await Settings.findById('global', null, session ? { session } : {}).lean();

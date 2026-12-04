@@ -1,4 +1,6 @@
 import { getRedis } from '../../config/redis.js';
+import { riskOf, sideOf, type IBet } from '../bets/bet.model.js';
+import { Market } from './market.model.js';
 
 /**
  * Per-market book in Redis: total stakes, and total potential returns per selection.
@@ -15,6 +17,25 @@ export async function addExposure(marketId: string, selectionId: string, stake: 
     .hincrby(key(marketId), 'bets', sign)
     .expire(key(marketId), 14 * 24 * 3600)
     .exec();
+}
+
+/**
+ * Adds (sign −1: removes) one bet in its markets' books. A back puts its stake in the pot and its
+ * return on its selection. A lay on X is the house backing X: the pot gets the liability, and every
+ * other selection carries liability + stake, which the house pays if anything but X wins.
+ */
+export async function bookBet(bet: Pick<IBet, 'side' | 'stake' | 'liability' | 'potentialReturn' | 'legs'>, sign: 1 | -1 = 1): Promise<void> {
+  if (sideOf(bet) === 'BACK') {
+    for (const leg of bet.legs) await addExposure(leg.marketId.toString(), leg.selectionId, riskOf(bet), bet.potentialReturn, sign);
+    return;
+  }
+  const leg = bet.legs[0];
+  if (!leg) return;
+  const marketId = leg.marketId.toString();
+  const market = await Market.findById(leg.marketId).select('selections.id').lean();
+  const tx = getRedis().multi().hincrby(key(marketId), 'stake', sign * riskOf(bet)).hincrby(key(marketId), 'bets', sign);
+  for (const s of market?.selections ?? []) if (s.id !== leg.selectionId) tx.hincrby(key(marketId), `ret:${s.id}`, sign * bet.potentialReturn);
+  await tx.expire(key(marketId), 14 * 24 * 3600).exec();
 }
 
 export interface MarketBook {

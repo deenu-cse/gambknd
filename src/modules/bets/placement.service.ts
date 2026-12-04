@@ -4,7 +4,7 @@ import { logger } from '../../config/logger.js';
 import { publish } from '../../realtime/bus.js';
 import { AppError } from '../../utils/errors.js';
 import { reevaluateMatch } from '../markets/engine.js';
-import { addExposure, getBook } from '../markets/liability.js';
+import { bookBet, getBook } from '../markets/liability.js';
 import { Market } from '../markets/market.model.js';
 import { Match } from '../matches/match.model.js';
 import { IN_PROGRESS_STATUSES } from '../../providers/cricket/types.js';
@@ -13,16 +13,18 @@ import { playBlock } from '../users/responsiblePlay.js';
 import { User } from '../users/user.model.js';
 import { availableAccount, lockedAccount } from '../wallet/accounts.js';
 import { notifyWalletChanged, transferInSession } from '../wallet/ledger.service.js';
-import { Bet, type IBet } from './bet.model.js';
+import { Bet, riskOf, sideOf, type BetSide, type IBet } from './bet.model.js';
 import { notify, tokens } from '../notifications/notifications.service.js';
 import { toAdminBetView, toBetView, type BetView } from './bet.views.js';
-import { comboOdds, potentialReturn } from './math.js';
-import { checkLiability, checkResponsiblePlay, marketBlock, resolveLegs, stakeBounds, type LegRequest } from './validation.js';
+import { comboOdds, layLiability, potentialReturn } from './math.js';
+import { checkLiability, checkResponsiblePlay, currentOdds, isWorse, marketBlock, resolveLegs, stakeBounds, type LegRequest } from './validation.js';
 
 export interface PlaceBetInput {
   legs: LegRequest[];
   stake: number;
   idempotencyKey: string;
+  /** BACK when omitted. A lay's odds are the lay price, and its stake is the backer's stake. */
+  side?: BetSide;
   /** Overrides the profile preference for this bet. */
   acceptBetterOdds?: boolean;
 }
@@ -42,6 +44,7 @@ export function setAcceptanceScheduler(fn: AcceptanceScheduler): void {
 function sameRequest(bet: IBet, input: PlaceBetInput): boolean {
   return (
     bet.stake === input.stake &&
+    sideOf(bet) === (input.side ?? 'BACK') &&
     bet.legs.length === input.legs.length &&
     bet.legs.every((l, i) => l.marketId.toString() === input.legs[i]?.marketId && l.selectionId === input.legs[i]?.selectionId)
   );
@@ -56,9 +59,9 @@ async function announce(bet: IBet, event: 'placed' | 'accepted' | 'rejected' | '
 async function addToBooks(bet: IBet): Promise<void> {
   const settings = await getSettings();
   const toReprice = new Set<string>();
+  await bookBet(bet);
   for (const leg of bet.legs) {
     const marketId = leg.marketId.toString();
-    await addExposure(marketId, leg.selectionId, bet.stake, bet.potentialReturn);
     const market = await Market.findById(leg.marketId).select('selections maxLiability matchId').lean();
     if (!market) continue;
     const book = await getBook(marketId, market.selections.map((s) => s.id));
@@ -70,8 +73,8 @@ async function addToBooks(bet: IBet): Promise<void> {
 }
 
 /**
- * POST /api/bets. Every check happens before money moves; the stake moves available → locked
- * in the same transaction that creates the bet. In-play bets wait `betDelayMs` and are then
+ * POST /api/bets. Every check happens before money moves; the amount at risk (the stake, or a
+ * lay's liability) moves available → locked in the same transaction that creates the bet. In-play bets wait `betDelayMs` and are then
  * re-checked by `acceptPendingBet`; pre-match bets are accepted instantly.
  */
 export async function placeBet(ctx: ClientCtx, input: PlaceBetInput): Promise<{ bet: BetView; duplicate: boolean }> {
@@ -89,13 +92,16 @@ export async function placeBet(ctx: ClientCtx, input: PlaceBetInput): Promise<{ 
   const block = playBlock(user.status, user.responsiblePlay);
   if (block) throw new AppError(block.code, 'Betting is not available on this account right now', { until: block.until });
 
-  const legs = await resolveLegs(input.legs, input.acceptBetterOdds ?? user.preferences.acceptBetterOdds);
+  const side = input.side ?? 'BACK';
+  const legs = await resolveLegs(input.legs, input.acceptBetterOdds ?? user.preferences.acceptBetterOdds, side);
   const bounds = stakeBounds(legs, settings);
   if (input.stake < bounds.min || input.stake > bounds.max) throw new AppError('STAKE_LIMIT', 'Stake is outside the allowed range', bounds);
   const odds = comboOdds(legs.map((l) => l.odds));
-  const ret = potentialReturn(input.stake, odds);
-  await checkResponsiblePlay(ctx.userId, user.responsiblePlay, input.stake);
-  await checkLiability(legs, input.stake, ret);
+  // A lay risks the backer's winnings and, if the selection loses, gets them back plus the stake.
+  const liability = side === 'LAY' ? layLiability(input.stake, odds) : input.stake;
+  const ret = side === 'LAY' ? liability + input.stake : potentialReturn(input.stake, odds);
+  await checkResponsiblePlay(ctx.userId, user.responsiblePlay, liability);
+  await checkLiability(legs, liability, ret, side);
 
   // The delay protects against past-posting while play is live; pre-match bets are instant
   // even on markets (like Match Winner) that will also trade in-play.
@@ -112,6 +118,7 @@ export async function placeBet(ctx: ClientCtx, input: PlaceBetInput): Promise<{ 
             _id: betId,
             userId: uid,
             kind: legs.length > 1 ? 'ACCA' : 'SINGLE',
+            side,
             legs: legs.map((l) => ({
               matchId: l.market.matchId,
               marketId: l.market._id,
@@ -127,6 +134,7 @@ export async function placeBet(ctx: ClientCtx, input: PlaceBetInput): Promise<{ 
               inPlay: live(l),
             })),
             stake: input.stake,
+            liability,
             odds,
             potentialReturn: ret,
             status: delayMs > 0 ? 'PENDING_DELAY' : 'ACCEPTED',
@@ -141,7 +149,7 @@ export async function placeBet(ctx: ClientCtx, input: PlaceBetInput): Promise<{ 
         { session },
       );
       await transferInSession(
-        { from: availableAccount(ctx.userId), to: lockedAccount(ctx.userId), amount: input.stake, type: 'BET_STAKE', idempotencyKey: `stake:${betId.toString()}`, ref: { type: 'bet', id: betId.toString() } },
+        { from: availableAccount(ctx.userId), to: lockedAccount(ctx.userId), amount: liability, type: 'BET_STAKE', idempotencyKey: `stake:${betId.toString()}`, ref: { type: 'bet', id: betId.toString() } },
         session,
       );
       return (doc as NonNullable<typeof doc>).toObject();
@@ -174,8 +182,9 @@ async function delayedRejection(bet: IBet): Promise<{ reason: string; odds: numb
     // Anything that suspended the market during the delay (a delivery, a review…) voids the price.
     if (leg.inPlay && market.lastSuspendedAt && market.lastSuspendedAt > bet.placedAt) return { reason: 'MARKET_SUSPENDED', odds };
     const sel = market.selections.find((s) => s.id === leg.selectionId);
-    if (!sel || sel.status !== 'ACTIVE') return { reason: 'SELECTION_INACTIVE', odds };
-    if (sel.odds < leg.odds) return { reason: 'ODDS_CHANGED', odds };
+    const current = sel && sel.status === 'ACTIVE' ? currentOdds(market, sel, sideOf(bet)) : null;
+    if (!sel || current === null) return { reason: 'SELECTION_INACTIVE', odds };
+    if (isWorse(current, leg.odds, sideOf(bet))) return { reason: 'ODDS_CHANGED', odds };
     odds.push(leg.odds);
   }
   return null;
@@ -198,7 +207,7 @@ export async function acceptPendingBet(betId: string): Promise<IBet | null> {
     );
     if (!updated) return null;
     await transferInSession(
-      { from: lockedAccount(userId), to: availableAccount(userId), amount: bet.stake, type: 'BET_REFUND', idempotencyKey: `refund:${betId}`, ref: { type: 'bet', id: betId }, meta: { reason: rejection.reason } },
+      { from: lockedAccount(userId), to: availableAccount(userId), amount: riskOf(bet), type: 'BET_REFUND', idempotencyKey: `refund:${betId}`, ref: { type: 'bet', id: betId }, meta: { reason: rejection.reason } },
       session,
     );
     return updated;
@@ -214,7 +223,7 @@ export async function acceptPendingBet(betId: string): Promise<IBet | null> {
       userId,
       type: 'BET_REJECTED',
       title: 'Bet not accepted',
-      body: `Things changed while we were confirming your bet (${rejection?.reason ?? 'changed'}). Your ${tokens(result.stake)} are back in your wallet.`,
+      body: `Things changed while we were confirming your bet (${rejection?.reason ?? 'changed'}). Your ${tokens(riskOf(result))} are back in your wallet.`,
       data: { betId, reason: rejection?.reason ?? null },
       dedupeKey: `rejected:${betId}`,
     });

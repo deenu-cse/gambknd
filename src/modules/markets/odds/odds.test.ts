@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LADDER, MAX_ODDS, MIN_ODDS, isOnLadder, toLadder } from './ladder.js';
-import { bookOverroundBps, normalizeBps, oddsFromProbability, priceSelections } from './margin.js';
+import { bookOverroundBps, layOddsFromProbability, normalizeBps, oddsFromProbability, priceSelections } from './margin.js';
 import * as P from './probability.js';
 import { applyLiabilityShading } from './shading.js';
 
@@ -134,5 +134,27 @@ describe('probability model', () => {
     for (const t of ['PACE', 'SPIN', null] as const) {
       expect(Object.values(P.dismissalProbs(t)).reduce((s, v) => s + v, 0)).toBeCloseTo(1, 9);
     }
+  });
+});
+
+describe('lay prices', () => {
+  it('sit above fair and above the back price', () => {
+    for (const p of [500, 2_000, 5_000, 7_500, 9_500]) {
+      const back = oddsFromProbability(p, 500);
+      const lay = layOddsFromProbability(p, 250, back);
+      const fair = (100 * 10_000) / p;
+      expect(lay).toBeGreaterThan(back);
+      expect(lay).toBeGreaterThanOrEqual(fair);
+      expect(isOnLadder(lay)).toBe(true);
+    }
+  });
+
+  it('stay at least one tick above a back price that shading pushed above fair', () => {
+    expect(layOddsFromProbability(5_000, 0, 250)).toBe(toLadder(251, 'up'));
+  });
+
+  it('stay inside 1.01–100', () => {
+    expect(layOddsFromProbability(1, 250, MAX_ODDS)).toBe(MAX_ODDS);
+    expect(layOddsFromProbability(9_999, 250, MIN_ODDS)).toBeGreaterThanOrEqual(MIN_ODDS);
   });
 });

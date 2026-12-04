@@ -13,6 +13,8 @@ export function createBetsRouter(): Router {
   const cashoutLimiter = createLimiter({ name: 'bets:cashout', windowMs: 10_000, limit: 20, key: userKey });
   r.post('/', placeLimiter, validateBody(placeBetSchema), c.place);
   r.get('/', c.list);
+  r.get('/positions', c.positions);
+  r.get('/pnl', c.pnl);
   r.get('/:id', c.getOne);
   r.get('/:id/cashout-quote', cashoutLimiter, c.quote);
   r.post('/:id/cashout', cashoutLimiter, validateBody(cashoutSchema), c.cashout);

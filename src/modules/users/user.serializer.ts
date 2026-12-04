@@ -1,4 +1,4 @@
-import type { IUser, OddsFormat, ResponsiblePlay, Theme, UserRole, UserStatus } from './user.model.js';
+import { type IUser, type OddsFormat, type ResponsiblePlay, type Theme, type UserRole, type UserStatus, DEFAULT_STAKE_PRESETS, STAKE_PRESET_COUNT } from './user.model.js';
 
 /** The only user shape that leaves the API. No hashes, secrets or provider ids. */
 export interface PublicUser {
@@ -12,7 +12,7 @@ export interface PublicUser {
   hasPassword: boolean;
   googleLinked: boolean;
   totpEnabled: boolean;
-  preferences: { oddsFormat: OddsFormat; acceptBetterOdds: boolean; theme: Theme };
+  preferences: { oddsFormat: OddsFormat; acceptBetterOdds: boolean; theme: Theme; stakePresets: number[] };
   responsiblePlay: ResponsiblePlay;
   lastLoginAt: Date | null;
   createdAt: Date;
@@ -40,6 +40,7 @@ export function toPublicUser(u: SerializableUser, opts: { hasPassword?: boolean 
       oddsFormat: u.preferences.oddsFormat,
       acceptBetterOdds: u.preferences.acceptBetterOdds,
       theme: u.preferences.theme,
+      stakePresets: u.preferences.stakePresets?.length === STAKE_PRESET_COUNT ? [...u.preferences.stakePresets] : [...DEFAULT_STAKE_PRESETS],
     },
     responsiblePlay: {
       dailyStakeLimit: rp.dailyStakeLimit,

@@ -165,6 +165,7 @@ function resolveOpening(_market: MarketFacts, m: MatchFacts): Resolution | null 
 export function resolveMarket(market: MarketFacts, match: MatchFacts, balls: readonly BallEvent[]): Resolution | null {
   switch (market.type) {
     case 'MATCH_WINNER':
+    case 'BOOKMAKER':
       return resolveMatchWinner(market, match);
     case 'TOSS_WINNER':
       if (match.toss) return win([match.toss.winnerKey]);

@@ -1,6 +1,6 @@
 import { Types } from 'mongoose';
 import { z } from 'zod';
-import { BET_STATUSES } from './bet.model.js';
+import { BET_SIDES, BET_STATUSES } from './bet.model.js';
 import { MAX_ACCA_LEGS } from './math.js';
 
 const objectId = z.string().refine((v) => Types.ObjectId.isValid(v), 'invalid id');
@@ -12,13 +12,13 @@ const leg = z.object({ marketId: objectId, selectionId: z.string().min(1).max(60
  */
 export const placeBetSchema = z
   .union([
-    z.object({ legs: z.array(leg).min(1).max(MAX_ACCA_LEGS), stake: z.number().int().positive(), idempotencyKey: z.string().uuid(), acceptBetterOdds: z.boolean().optional() }).strict(),
-    leg.extend({ stake: z.number().int().positive(), idempotencyKey: z.string().uuid(), acceptBetterOdds: z.boolean().optional() }).strict(),
+    z.object({ legs: z.array(leg).min(1).max(MAX_ACCA_LEGS), stake: z.number().int().positive(), side: z.enum(BET_SIDES).optional(), idempotencyKey: z.string().uuid(), acceptBetterOdds: z.boolean().optional() }).strict(),
+    leg.extend({ stake: z.number().int().positive(), side: z.enum(BET_SIDES).optional(), idempotencyKey: z.string().uuid(), acceptBetterOdds: z.boolean().optional() }).strict(),
   ])
   .transform((v) =>
     'legs' in v
       ? v
-      : { legs: [{ marketId: v.marketId, selectionId: v.selectionId, odds: v.odds }], stake: v.stake, idempotencyKey: v.idempotencyKey, acceptBetterOdds: v.acceptBetterOdds },
+      : { legs: [{ marketId: v.marketId, selectionId: v.selectionId, odds: v.odds }], stake: v.stake, side: v.side, idempotencyKey: v.idempotencyKey, acceptBetterOdds: v.acceptBetterOdds },
   );
 
 export const listBetsQuery = z
@@ -29,6 +29,13 @@ export const listBetsQuery = z
     limit: z.coerce.number().int().min(1).max(100).default(20),
   })
   .strict();
+
+export const pnlQuery = z
+  .object({ from: z.coerce.date().optional(), to: z.coerce.date().optional() })
+  .strict()
+  .refine((v) => !v.from || !v.to || v.from <= v.to, 'from must be before to');
+
+export const positionsQuery = z.object({ matchId: objectId }).strict();
 
 export const cashoutSchema = z.object({ quoteToken: z.string().min(20).max(1000) }).strict();
 

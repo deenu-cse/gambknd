@@ -30,10 +30,16 @@ export interface ResponsiblePlay {
   pendingIncrease: PendingLimitIncrease | null;
 }
 
+/** Ten quick-stake buttons, in minor units, until the user saves their own in Stake Settings. */
+export const DEFAULT_STAKE_PRESETS: readonly number[] = [100, 200, 300, 500, 1_000, 2_000, 5_000, 10_000, 25_000, 50_000].map((t) => t * 100);
+export const STAKE_PRESET_COUNT = 10;
+
 export interface UserPreferences {
   oddsFormat: OddsFormat;
   acceptBetterOdds: boolean;
   theme: Theme;
+  /** Absent until the user saves their own; read through the serializer, which falls back to the defaults. */
+  stakePresets?: number[];
 }
 
 export interface UserTotp {
@@ -81,6 +87,7 @@ const userSchema = new Schema<IUser>(
       oddsFormat: { type: String, enum: ODDS_FORMATS, default: 'decimal' },
       acceptBetterOdds: { type: Boolean, default: true },
       theme: { type: String, enum: THEMES, default: 'dark' },
+      stakePresets: { type: [Number], default: undefined },
     },
     responsiblePlay: {
       dailyStakeLimit: { type: Number, default: null, min: 0 },

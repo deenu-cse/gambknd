@@ -69,11 +69,23 @@ describe('pre-match markets', () => {
     expect(await featured()).toContain(matchId);
   });
 
+  it('prices the bookmaker off the match winner model, with a tighter margin', async () => {
+    const { matchId } = await setup();
+    const m = await byKey(matchId);
+    const book = m.get('BOOKMAKER')!;
+    const mw = m.get('MATCH_WINNER')!;
+    expect(book.selections.map((s) => s.id)).toEqual(mw.selections.map((s) => s.id));
+    expect(book.selections.map((s) => s.probabilityBps)).toEqual(mw.selections.map((s) => s.probabilityBps));
+    expect(book.marginBps).toBeLessThan(mw.marginBps);
+    for (const [i, s] of book.selections.entries()) expect(s.odds).toBeGreaterThanOrEqual(mw.selections[i]!.odds);
+    expect(book.sortOrder).toBeLessThan(mw.sortOrder);
+  });
+
   it('creates and prices the full pre-match book', async () => {
     const { matchId } = await setup();
     const m = await byKey(matchId);
     const [a, b] = script.teams.map((t) => t.key);
-    for (const key of ['MATCH_WINNER', 'TOSS_WINNER', 'INNINGS_TOTAL:1', 'SESSION_RUNS:1:6', 'SESSION_RUNS:1:20', `TOP_BATSMAN:${a}`, `TOP_BOWLER:${b}`, 'OPENING_PARTNERSHIP']) {
+    for (const key of ['BOOKMAKER', 'MATCH_WINNER', 'TOSS_WINNER', 'INNINGS_TOTAL:1', 'SESSION_RUNS:1:6', 'SESSION_RUNS:1:20', `TOP_BATSMAN:${a}`, `TOP_BOWLER:${b}`, 'OPENING_PARTNERSHIP']) {
       expect(m.get(key)?.status, key).toBe('OPEN');
     }
     for (const market of m.values()) {

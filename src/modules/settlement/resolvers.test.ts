@@ -36,6 +36,8 @@ function replayed(scriptPrefix: string): { match: M; balls: BallEvent[]; pm: Pro
 describe('match winner & toss (real captures)', () => {
   it('settles on the stated winner, including a DLS win with fewer runs', () => {
     expect(resolveMarket(mk('MATCH_WINNER', {}, null, ['bulgaria-women', 'sweden-women']), real(0), [])).toMatchObject({ winningSelectionIds: ['sweden-women'], isVoid: false });
+    // The bookmaker market settles exactly like match winner.
+    expect(resolveMarket(mk('BOOKMAKER', {}, null, ['bulgaria-women', 'sweden-women']), real(0), [])).toMatchObject({ winningSelectionIds: ['sweden-women'], isVoid: false });
     const dls = real(2); // Austria W 37/0 beat Bulgaria W 39/8 under DLS
     expect(resolveMarket(mk('MATCH_WINNER', {}, null, ['austria-women', 'bulgaria-women']), dls, [])!.winningSelectionIds).toEqual(['austria-women']);
   });

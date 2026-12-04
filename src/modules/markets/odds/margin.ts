@@ -32,6 +32,17 @@ export function oddsFromProbability(probabilityBps: number, marginBps: number): 
   return Math.min(MAX_ODDS, Math.max(MIN_ODDS, toLadder(raw, 'down')));
 }
 
+/**
+ * The price a user can lay at. Laying X means backing "anything but X", so the house needs the lay
+ * price ABOVE fair: odds = 1 / (p × (1 − m)), rounded UP to the ladder, and always at least one
+ * tick above the back price so back and lay never cross.
+ */
+export function layOddsFromProbability(probabilityBps: number, marginBps: number, backOdds: number): number {
+  const raw = probabilityBps <= 0 ? MAX_ODDS : (100 * BPS * BPS) / (probabilityBps * Math.max(1, BPS - marginBps));
+  const aboveBack = toLadder(backOdds + 1, 'up');
+  return Math.min(MAX_ODDS, Math.max(MIN_ODDS, toLadder(raw, 'up'), aboveBack));
+}
+
 export function priceSelections(fairBps: Record<string, number>, marginBps: number): Record<string, number> {
   return Object.fromEntries(Object.entries(fairBps).map(([id, p]) => [id, oddsFromProbability(p, marginBps)]));
 }

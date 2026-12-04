@@ -5,13 +5,13 @@ import { env } from '../../config/env.js';
 import { getRedis } from '../../config/redis.js';
 import { safeEqual } from '../../utils/crypto.js';
 import { AppError } from '../../utils/errors.js';
-import { addExposure } from '../markets/liability.js';
+import { bookBet } from '../markets/liability.js';
 import { Market, type IMarket } from '../markets/market.model.js';
 import { Match } from '../matches/match.model.js';
 import { getSettings } from '../settings/settings.service.js';
 import { availableAccount, lockedAccount } from '../wallet/accounts.js';
 import { notifyWalletChanged, transferInSession } from '../wallet/ledger.service.js';
-import { Bet, type IBet } from './bet.model.js';
+import { Bet, sideOf, riskOf, type IBet } from './bet.model.js';
 import { toBetView, type BetView } from './bet.views.js';
 import { cashoutOffer } from './math.js';
 import { announce } from './placement.service.js';
@@ -52,6 +52,8 @@ async function eligible(userId: string, betId: string): Promise<{ bet: IBet; mar
   const leg = bet.legs[0];
   if (bet.status !== 'ACCEPTED' || bet.kind !== 'SINGLE' || !leg) throw new AppError('CASHOUT_UNAVAILABLE', 'Cash out is only available on open single bets');
   if (!CASHOUT_MARKETS.has(leg.marketType)) throw new AppError('CASHOUT_UNAVAILABLE', 'Cash out is only available on Match Winner bets');
+  // A lay is closed by backing the same selection, not by a cash-out offer.
+  if (sideOf(bet) === 'LAY') throw new AppError('CASHOUT_UNAVAILABLE', 'Cash out is only available on back bets');
   const market = await Market.findById(leg.marketId).lean();
   if (!market) throw AppError.notFound('Market');
   const match = await Match.findById(market.matchId).select('bettingEnabled').lean();
@@ -107,12 +109,12 @@ export async function executeCashout(userId: string, betId: string, quoteToken: 
       { new: true, lean: true, session },
     );
     if (!updated) throw new AppError('INVALID_STATE', 'Bet is no longer open');
-    await transferInSession({ from: lockedAccount(userId), to: 'house', amount: bet.stake, type: 'BET_STAKE_CAPTURE', idempotencyKey: `cashout:${betId}:capture`, ref: { type: 'bet', id: betId } }, session);
+    await transferInSession({ from: lockedAccount(userId), to: 'house', amount: riskOf(bet), type: 'BET_STAKE_CAPTURE', idempotencyKey: `cashout:${betId}:capture`, ref: { type: 'bet', id: betId } }, session);
     await transferInSession({ from: 'house', to: availableAccount(userId), amount: q.amount, type: 'CASHOUT', idempotencyKey: `cashout:${betId}:payout`, ref: { type: 'bet', id: betId } }, session);
     return updated;
   });
   const leg = settled.legs[0]!;
-  await addExposure(leg.marketId.toString(), leg.selectionId, bet.stake, bet.potentialReturn, -1);
+  await bookBet(bet, -1);
   await notifyWalletChanged([userId], 'CASHOUT');
   await announce(settled, 'cashed_out');
   await notify({ userId, type: 'CASHOUT', title: 'Exited bet early', body: `${leg.selectionName}: ${tokens(q.amount)} added to your wallet.`, data: { betId, amount: q.amount }, dedupeKey: `cashout:${betId}` });

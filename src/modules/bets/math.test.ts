@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cashoutOffer, comboOdds, MAX_ACCA_ODDS, potentialReturn, settleLegs } from './math.js';
+import { cashoutOffer, comboOdds, layLiability, MAX_ACCA_ODDS, potentialReturn, settleLay, settleLegs } from './math.js';
 
 describe('accumulator odds', () => {
   it('multiplies and rounds down', () => {
@@ -62,5 +62,27 @@ describe('settleLegs', () => {
     expect(settleLegs(100_00, [{ outcome: 'DEAD_HEAT', odds: 300, deadHeatWays: 2 }])).toEqual({ status: 'WON', effectiveOdds: 150, payout: 150_00 });
     // Dead heat at short odds can return less than the stake; that's the rule.
     expect(settleLegs(100_00, [{ outcome: 'DEAD_HEAT', odds: 150, deadHeatWays: 2 }]).payout).toBe(75_00);
+  });
+});
+
+describe('lay bets', () => {
+  it('risks the backer\'s winnings', () => {
+    expect(layLiability(100_00, 250)).toBe(150_00);
+    expect(layLiability(333, 185)).toBe(283); // floor(333 × 0.85)
+    expect(layLiability(1, 101)).toBe(1); // never zero
+  });
+
+  it('wins the stake when the selection loses, and loses the liability when it wins', () => {
+    expect(settleLay(100_00, 150_00, { outcome: 'LOST', odds: 250 })).toEqual({ status: 'WON', effectiveOdds: 250, payout: 250_00 });
+    expect(settleLay(100_00, 150_00, { outcome: 'WON', odds: 250 })).toEqual({ status: 'LOST', effectiveOdds: 250, payout: 0 });
+    expect(settleLay(100_00, 150_00, { outcome: 'VOID', odds: 250 })).toEqual({ status: 'VOID', effectiveOdds: 100, payout: 150_00 });
+    expect(settleLay(100_00, 150_00, { outcome: 'PENDING', odds: 250 }).status).toBe('PENDING');
+  });
+
+  it('splits a dead heat: keeps the unbacked part of the stake, pays winnings on the rest', () => {
+    // Two-way dead heat at 3.00: backer's 100 becomes 50 at 3.00 (wins 100), loses the other 50.
+    const out = settleLay(100_00, 200_00, { outcome: 'DEAD_HEAT', odds: 300, deadHeatWays: 2 });
+    expect(out.payout).toBe(200_00 + 50_00 - 100_00);
+    expect(out.status).toBe('LOST');
   });
 });

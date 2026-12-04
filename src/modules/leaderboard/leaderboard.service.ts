@@ -1,7 +1,7 @@
 import { Types } from 'mongoose';
 import { getRedis } from '../../config/redis.js';
 import { publish } from '../../realtime/bus.js';
-import { Bet } from '../bets/bet.model.js';
+import { Bet, riskOf } from '../bets/bet.model.js';
 import { User } from '../users/user.model.js';
 
 export type LeaderboardPeriod = 'daily' | 'weekly' | 'all';
@@ -110,9 +110,9 @@ export async function rebuildLeaderboards(): Promise<number> {
     if (keys.length > 0) await redis.del(...keys);
   }
   let n = 0;
-  for await (const b of Bet.find({ status: { $in: ['WON', 'LOST', 'CASHED_OUT'] } }).select('userId stake payout settledAt').lean().cursor()) {
+  for await (const b of Bet.find({ status: { $in: ['WON', 'LOST', 'CASHED_OUT'] } }).select('userId stake liability payout settledAt').lean().cursor()) {
     if (!b.settledAt) continue;
-    await recordSettlement(b.userId.toString(), b.stake, b.payout, b.settledAt);
+    await recordSettlement(b.userId.toString(), riskOf(b), b.payout, b.settledAt);
     n += 1;
   }
   return n;

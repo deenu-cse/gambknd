@@ -1,12 +1,13 @@
 import { Types } from 'mongoose';
 import { AppError } from '../../utils/errors.js';
+import { layOdds } from '../markets/lay.js';
 import { getBook } from '../markets/liability.js';
 import { Market, type IMarket, type ISelection } from '../markets/market.model.js';
 import { Match, type IMatch } from '../matches/match.model.js';
 import type { PlatformSettings } from '../settings/settings.service.js';
 import { applyDuePendingIncrease } from '../users/responsiblePlay.js';
 import type { ResponsiblePlay } from '../users/user.model.js';
-import { Bet, OPEN_BET_STATUSES, SETTLED_BET_STATUSES } from './bet.model.js';
+import { Bet, OPEN_BET_STATUSES, SETTLED_BET_STATUSES, type BetSide } from './bet.model.js';
 import { MAX_ACCA_LEGS } from './math.js';
 
 export interface LegRequest {
@@ -32,12 +33,24 @@ export function marketBlock(m: IMarket, match: Pick<IMatch, 'bettingEnabled'> | 
   return null;
 }
 
+/** The price on offer for this side, or null when the selection can't be bet that way. */
+export function currentOdds(market: IMarket, selection: ISelection, side: BetSide): number | null {
+  return side === 'LAY' ? layOdds(market, selection) : selection.odds;
+}
+
+/** Higher is better for a backer, lower is better for a layer. */
+export function isWorse(current: number, requested: number, side: BetSide): boolean {
+  return side === 'LAY' ? current > requested : current < requested;
+}
+
 /**
  * Loads and checks every leg. Odds rule: same price → fine; better for the user → taken at the
  * new price only if they accept better odds; worse → ODDS_CHANGED with the new prices.
+ * Lays are singles only, on markets that offer a lay price.
  */
-export async function resolveLegs(legs: readonly LegRequest[], acceptBetterOdds: boolean): Promise<ResolvedLeg[]> {
+export async function resolveLegs(legs: readonly LegRequest[], acceptBetterOdds: boolean, side: BetSide = 'BACK'): Promise<ResolvedLeg[]> {
   if (legs.length < 1 || legs.length > MAX_ACCA_LEGS) throw AppError.badRequest(`A bet has 1–${MAX_ACCA_LEGS} selections`);
+  if (side === 'LAY' && legs.length !== 1) throw AppError.badRequest('Lay bets are singles only');
   if (new Set(legs.map((l) => l.marketId)).size !== legs.length) throw AppError.badRequest('Each market can appear only once in a bet');
   const ids = legs.map((l) => {
     if (!Types.ObjectId.isValid(l.marketId)) throw AppError.notFound('Market');
@@ -56,11 +69,13 @@ export async function resolveLegs(legs: readonly LegRequest[], acceptBetterOdds:
     if (block) throw block;
     const selection = market.selections.find((s) => s.id === l.selectionId);
     if (!selection || selection.status !== 'ACTIVE') throw new AppError('SELECTION_INACTIVE', 'That selection is not available', { marketId: l.marketId, selectionId: l.selectionId });
+    const current = currentOdds(market, selection, side);
+    if (current === null) throw new AppError('LAY_UNAVAILABLE', 'This selection can only be backed', { marketId: l.marketId, selectionId: l.selectionId });
     let odds = l.odds;
-    if (selection.odds < l.odds || (selection.odds > l.odds && !acceptBetterOdds)) {
-      changed.push({ marketId: l.marketId, selectionId: l.selectionId, requested: l.odds, current: selection.odds });
-    } else if (selection.odds > l.odds) {
-      odds = selection.odds;
+    if (isWorse(current, l.odds, side) || (current !== l.odds && !acceptBetterOdds)) {
+      changed.push({ marketId: l.marketId, selectionId: l.selectionId, requested: l.odds, current });
+    } else if (current !== l.odds) {
+      odds = current;
     }
     return { market, selection, match: match!, requestedOdds: l.odds, odds };
   });
@@ -84,10 +99,14 @@ function startOfUtcDay(now = new Date()): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 }
 
+/** A bet's amount at risk in an aggregation: the liability, or the stake for bets from before lays. */
+const RISK = { $ifNull: ['$liability', '$stake'] };
+
 /**
- * The user's own limits (Profile → Responsible play), applied before any money moves.
- * Daily stake limit: today's stakes (excluding rejected) + this one.
- * Daily loss limit: today's settled net loss + today's open stakes + this one (worst case).
+ * The user's own limits (Profile → Responsible play), applied before any money moves. Both count
+ * the amount at risk, which for a lay is its liability rather than the backer's stake.
+ * Daily stake limit: today's risk (excluding rejected) + this one.
+ * Daily loss limit: today's settled net loss + today's open risk + this one (worst case).
  */
 export async function checkResponsiblePlay(userId: string, rp: ResponsiblePlay, stake: number): Promise<void> {
   const limits = { ...rp };
@@ -97,7 +116,7 @@ export async function checkResponsiblePlay(userId: string, rp: ResponsiblePlay, 
   const uid = new Types.ObjectId(userId);
   const [placed] = await Bet.aggregate<{ total: number; open: number }>([
     { $match: { userId: uid, placedAt: { $gte: since }, status: { $ne: 'REJECTED' } } },
-    { $group: { _id: null, total: { $sum: '$stake' }, open: { $sum: { $cond: [{ $in: ['$status', OPEN_BET_STATUSES] }, '$stake', 0] } } } },
+    { $group: { _id: null, total: { $sum: RISK }, open: { $sum: { $cond: [{ $in: ['$status', OPEN_BET_STATUSES] }, RISK, 0] } } } },
   ]);
   if (limits.dailyStakeLimit !== null && (placed?.total ?? 0) + stake > limits.dailyStakeLimit) {
     throw new AppError('RESPONSIBLE_PLAY_LIMIT', 'This bet would go over your daily stake limit', { limit: limits.dailyStakeLimit, used: placed?.total ?? 0 });
@@ -105,7 +124,7 @@ export async function checkResponsiblePlay(userId: string, rp: ResponsiblePlay, 
   if (limits.dailyLossLimit !== null) {
     const [settled] = await Bet.aggregate<{ net: number }>([
       { $match: { userId: uid, settledAt: { $gte: since }, status: { $in: SETTLED_BET_STATUSES } } },
-      { $group: { _id: null, net: { $sum: { $subtract: ['$stake', '$payout'] } } } },
+      { $group: { _id: null, net: { $sum: { $subtract: [RISK, '$payout'] } } } },
     ]);
     const worstCase = (settled?.net ?? 0) + (placed?.open ?? 0) + stake;
     if (worstCase > limits.dailyLossLimit) {
@@ -114,14 +133,19 @@ export async function checkResponsiblePlay(userId: string, rp: ResponsiblePlay, 
   }
 }
 
-/** Worst-case house loss per leg market must stay within its maxLiability (accas count in full on every leg). */
-export async function checkLiability(legs: readonly ResolvedLeg[], stake: number, potentialReturn: number): Promise<void> {
+/**
+ * Worst-case house loss per leg market must stay within its maxLiability (accas count in full on
+ * every leg). A back adds its return to its own selection; a lay adds it to every other selection.
+ * Either way the pot grows by the amount at risk.
+ */
+export async function checkLiability(legs: readonly ResolvedLeg[], risk: number, potentialReturn: number, side: BetSide = 'BACK'): Promise<void> {
   for (const l of legs) {
     const book = await getBook(l.market._id.toString(), l.market.selections.map((s) => s.id));
-    const current = book.worstCaseLoss[l.selection.id] ?? 0;
-    // Accepting this bet adds its return to this selection and its stake to the pot.
-    if (current + potentialReturn - stake > l.market.maxLiability) {
-      throw new AppError('LIABILITY_LIMIT', 'This bet is too large for the market right now; try a smaller stake', { marketId: l.market._id.toString() });
+    const exposed = side === 'LAY' ? l.market.selections.filter((s) => s.id !== l.selection.id) : [l.selection];
+    for (const s of exposed) {
+      if ((book.worstCaseLoss[s.id] ?? 0) + potentialReturn - risk > l.market.maxLiability) {
+        throw new AppError('LIABILITY_LIMIT', 'This bet is too large for the market right now; try a smaller stake', { marketId: l.market._id.toString() });
+      }
     }
   }
 }

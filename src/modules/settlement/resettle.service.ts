@@ -5,10 +5,10 @@ import { publish } from '../../realtime/bus.js';
 import { AppError } from '../../utils/errors.js';
 import { withLock } from '../../utils/lock.js';
 import { recordAudit, type AuditActor } from '../audit/audit.service.js';
-import { Bet, type IBet } from '../bets/bet.model.js';
+import { Bet, riskOf, type IBet } from '../bets/bet.model.js';
 import { toBetView } from '../bets/bet.views.js';
 import { recordSettlement } from '../leaderboard/leaderboard.service.js';
-import { addExposure } from '../markets/liability.js';
+import { bookBet } from '../markets/liability.js';
 import { Market, type IMarket, type ISelection, type MarketResult } from '../markets/market.model.js';
 import { toMarketView } from '../markets/market.views.js';
 import { notify } from '../notifications/notifications.service.js';
@@ -55,8 +55,8 @@ async function reopenBet(bet: IBet): Promise<IBet | null> {
     return updated;
   });
   if (!reopened) return null;
-  if (bet.status !== 'VOID') await recordSettlement(userId, bet.stake, bet.payout, bet.settledAt ?? new Date(), -1);
-  for (const leg of bet.legs) await addExposure(leg.marketId.toString(), leg.selectionId, bet.stake, bet.potentialReturn);
+  if (bet.status !== 'VOID') await recordSettlement(userId, riskOf(bet), bet.payout, bet.settledAt ?? new Date(), -1);
+  await bookBet(bet);
   return reopened;
 }
 

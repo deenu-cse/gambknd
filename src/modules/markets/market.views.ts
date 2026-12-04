@@ -1,3 +1,4 @@
+import { layOdds } from './lay.js';
 import type { IMarket } from './market.model.js';
 import type { MarketBook } from './liability.js';
 
@@ -5,6 +6,8 @@ export interface SelectionView {
   id: string;
   name: string;
   odds: number;
+  /** Price to lay at, or null when the selection can only be backed. */
+  layOdds: number | null;
   status: IMarket['selections'][number]['status'];
   teamKey: string | null;
   playerId: string | null;
@@ -56,7 +59,7 @@ export function toMarketView(m: IMarket): MarketView {
     inPlay: m.inPlay,
     line: m.lineX10 === null ? null : (m.lineX10 / 10).toFixed(1),
     lineX10: m.lineX10,
-    selections: m.selections.map((s) => ({ id: s.id, name: s.name, odds: s.odds, status: s.status, teamKey: s.teamKey, playerId: s.playerId })),
+    selections: m.selections.map((s) => ({ id: s.id, name: s.name, odds: s.odds, layOdds: layOdds(m, s), status: s.status, teamKey: s.teamKey, playerId: s.playerId })),
     betDelayMs: m.betDelayMs,
     minStake: m.minStake,
     maxStake: m.maxStake,

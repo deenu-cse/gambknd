@@ -88,7 +88,8 @@ export async function runReconciliation(trigger: IReconciliationRun['trigger'], 
       (
         await Bet.aggregate<{ _id: string; stake: number }>([
           { $match: { status: { $in: OPEN_BET_STATUSES } } },
-          { $group: { _id: { $toString: '$userId' }, stake: { $sum: '$stake' } } },
+          // Open bets hold their amount at risk: the stake, or a lay's liability.
+          { $group: { _id: { $toString: '$userId' }, stake: { $sum: { $ifNull: ['$liability', '$stake'] } } } },
         ]).allowDiskUse(true)
       ).map((r) => [r._id, r.stake]),
     );

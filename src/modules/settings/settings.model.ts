@@ -20,6 +20,11 @@ export interface ISettings {
   staleThresholdMs: number;
   /** Market types the engine creates automatically. */
   marketTypesEnabled: string[];
+  /**
+   * Every market type this settings document has been offered. A type added in a later release
+   * is switched on once (see enableNewMarketTypes), without overriding an admin who turns it off.
+   */
+  knownMarketTypes: string[];
   /** Suspend a market while any selection's fair probability is above this (no fair price). */
   oneSidedThresholdBps: number;
   /** Liability shading: start at this share of maxLiability, boost a selection by at most this much. */
@@ -37,6 +42,8 @@ export const DEFAULT_SETTINGS: Omit<ISettings, '_id' | 'updatedAt' | 'updatedBy'
   dailyBonus: 100_00, // 100 tokens
   defaultMarginsBps: {
     MATCH_WINNER: 500,
+    // A tighter book on the same prices, as bookmaker markets usually are.
+    BOOKMAKER: 300,
     TOSS_WINNER: 500,
     INNINGS_TOTAL: 600,
     SESSION_RUNS: 800,
@@ -57,7 +64,11 @@ export const DEFAULT_SETTINGS: Omit<ISettings, '_id' | 'updatedAt' | 'updatedBy'
   adminMaxAdjustment: 100_000_00, // 100,000 tokens per admin action
   staleThresholdMs: 30_000,
   marketTypesEnabled: [
-    'MATCH_WINNER', 'TOSS_WINNER', 'INNINGS_TOTAL', 'SESSION_RUNS', 'NEXT_OVER_RUNS', 'FALL_OF_NEXT_WICKET',
+    'MATCH_WINNER', 'BOOKMAKER', 'TOSS_WINNER', 'INNINGS_TOTAL', 'SESSION_RUNS', 'NEXT_OVER_RUNS', 'FALL_OF_NEXT_WICKET',
+    'TOP_BATSMAN', 'TOP_BOWLER', 'DISMISSAL_METHOD', 'PLAYER_RUNS', 'OPENING_PARTNERSHIP',
+  ],
+  knownMarketTypes: [
+    'MATCH_WINNER', 'BOOKMAKER', 'TOSS_WINNER', 'INNINGS_TOTAL', 'SESSION_RUNS', 'NEXT_OVER_RUNS', 'FALL_OF_NEXT_WICKET',
     'TOP_BATSMAN', 'TOP_BOWLER', 'DISMISSAL_METHOD', 'PLAYER_RUNS', 'OPENING_PARTNERSHIP',
   ],
   oneSidedThresholdBps: 9_700,
@@ -82,6 +93,7 @@ const settingsSchema = new Schema<ISettings>(
     adminMaxAdjustment: { type: Number, required: true, min: 1 },
     staleThresholdMs: { type: Number, required: true, min: 5_000 },
     marketTypesEnabled: { type: [String], default: undefined },
+    knownMarketTypes: { type: [String], default: undefined },
     oneSidedThresholdBps: { type: Number, min: 5_000, max: 9_999 },
     shadingStartBps: { type: Number, min: 0, max: 10_000 },
     shadingMaxBoostBps: { type: Number, min: 0, max: 5_000 },

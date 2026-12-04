@@ -43,7 +43,7 @@ export function matchWinnerProbs(ctx: PricingContext): Record<string, number> | 
 }
 
 export const matchWinnerDefinition: MarketDefinition = {
-  types: ['MATCH_WINNER', 'TOSS_WINNER'],
+  types: ['MATCH_WINNER', 'BOOKMAKER', 'TOSS_WINNER'],
 
   specs(ctx) {
     const [a, b] = ctx.match.teams;
@@ -52,7 +52,10 @@ export const matchWinnerDefinition: MarketDefinition = {
       { id: a.key, name: a.name, teamKey: a.key },
       { id: b.key, name: b.name, teamKey: b.key },
     ];
+    const selections = ctx.match.format === 'TEST' ? [...teams, { id: 'draw', name: 'Draw' }] : teams;
     const out: MarketSpec[] = [
+      // Same prices as Match Winner with a tighter margin; shown first, as exchanges do.
+      { key: 'BOOKMAKER', type: 'BOOKMAKER', name: 'Bookmaker', group: 'MAIN', params: {}, inPlay: true, lineX10: null, selections, sortOrder: 0 },
       {
         key: 'MATCH_WINNER',
         type: 'MATCH_WINNER',
@@ -61,7 +64,7 @@ export const matchWinnerDefinition: MarketDefinition = {
         params: {},
         inPlay: true,
         lineX10: null,
-        selections: ctx.match.format === 'TEST' ? [...teams, { id: 'draw', name: 'Draw' }] : teams,
+        selections,
         sortOrder: 1,
       },
     ];

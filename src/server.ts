@@ -4,6 +4,7 @@ import { connectMongo, disconnectMongo } from './config/db.js';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { closeRedis, getRedis } from './config/redis.js';
+import { enableNewMarketTypes } from './modules/settings/settings.service.js';
 import { attachSocketServer } from './realtime/socket.js';
 import { setReopenScheduler } from './modules/markets/engine.js';
 import { bullmqReopenScheduler } from './workers/markets.worker.js';
@@ -12,6 +13,8 @@ import { setAcceptanceScheduler } from './modules/bets/placement.service.js';
 
 async function main(): Promise<void> {
   await connectMongo(env.MONGO_URI);
+  const added = await enableNewMarketTypes();
+  if (added.length > 0) logger.info({ added }, 'new market types switched on');
   await getRedis().ping();
   setReopenScheduler(bullmqReopenScheduler);
   // In-play bets placed through the API get their delayed acceptance job queued here.

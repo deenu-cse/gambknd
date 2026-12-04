@@ -33,7 +33,7 @@ export async function updateProfile(userId: string, input: { name?: string; avat
 
 export async function updatePreferences(
   userId: string,
-  input: Partial<Pick<UserDoc['preferences'], 'oddsFormat' | 'acceptBetterOdds' | 'theme'>>,
+  input: Partial<Pick<UserDoc['preferences'], 'oddsFormat' | 'acceptBetterOdds' | 'theme' | 'stakePresets'>>,
 ): Promise<PublicUser> {
   const user = await load(userId);
   Object.assign(user.preferences, input);

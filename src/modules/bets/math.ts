@@ -33,6 +33,12 @@ export function cashoutOffer(stake: number, placedOdds: number, currentOdds: num
   return Math.max(1, Math.min(offer, potentialReturn(stake, placedOdds) - 1));
 }
 
+/** What a lay puts at risk: the backer's winnings, floor(stake × (odds − 1)), at least 1 unit. */
+export function layLiability(stake: number, odds: number): number {
+  assertPositiveUnits(stake, 'stake');
+  return Math.max(1, mulDiv(stake, odds - 100, 100));
+}
+
 export type LegOutcome = 'PENDING' | 'WON' | 'LOST' | 'VOID' | 'DEAD_HEAT';
 
 export interface LegResult {
@@ -72,4 +78,22 @@ export function settleLegs(stake: number, legs: readonly LegResult[]): BetOutcom
   const payout = Number(num / den);
   const effectiveOdds = Number((num * 100n) / (den * BigInt(stake)));
   return { status: 'WON', effectiveOdds: Math.min(effectiveOdds, MAX_ACCA_ODDS), payout };
+}
+
+/**
+ * Settles a lay single from its one leg. The user wins the backer's stake when the selection
+ * doesn't win, and pays the backer's winnings (the liability) when it does. A dead heat of N ways
+ * is a back bet on stake/N: the layer keeps the rest of the stake and pays winnings on that part.
+ * Payout is what comes back from the locked liability, so it is never negative.
+ */
+export function settleLay(stake: number, liability: number, leg: LegResult): BetOutcome {
+  if (leg.outcome === 'PENDING') return { status: 'PENDING', effectiveOdds: 0, payout: 0 };
+  if (leg.outcome === 'VOID') return { status: 'VOID', effectiveOdds: 100, payout: liability };
+  if (leg.outcome === 'LOST') return { status: 'WON', effectiveOdds: leg.odds, payout: liability + stake };
+  if (leg.outcome === 'WON') return { status: 'LOST', effectiveOdds: leg.odds, payout: 0 };
+  const ways = Math.max(1, leg.deadHeatWays ?? 2);
+  const kept = Math.floor((stake * (ways - 1)) / ways);
+  const paid = mulDiv(stake, leg.odds - 100, 100 * ways);
+  const payout = Math.max(0, liability + kept - paid);
+  return { status: payout >= liability ? 'WON' : 'LOST', effectiveOdds: leg.odds, payout };
 }

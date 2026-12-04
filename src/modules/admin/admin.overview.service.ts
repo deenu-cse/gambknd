@@ -84,8 +84,9 @@ export async function getCharts(days: number, now = new Date()) {
     ]),
     Bet.aggregate<{ _id: string; pnl: number; staked: number; bets: number }>([
       { $match: { settledAt: { $gte: since }, status: { $in: ['WON', 'LOST', 'CASHED_OUT'] } } },
-      { $project: { stake: 1, payout: 1, type: { $cond: [{ $eq: ['$kind', 'ACCA'] }, 'ACCUMULATOR', { $arrayElemAt: ['$legs.marketType', 0] }] } } },
-      { $group: { _id: '$type', pnl: { $sum: { $subtract: ['$stake', '$payout'] } }, staked: { $sum: '$stake' }, bets: { $sum: 1 } } },
+      // House P&L is what each bet put at risk minus what it paid back (a lay risks its liability).
+      { $project: { stake: 1, payout: 1, risk: { $ifNull: ['$liability', '$stake'] }, type: { $cond: [{ $eq: ['$kind', 'ACCA'] }, 'ACCUMULATOR', { $arrayElemAt: ['$legs.marketType', 0] }] } } },
+      { $group: { _id: '$type', pnl: { $sum: { $subtract: ['$risk', '$payout'] } }, staked: { $sum: '$stake' }, bets: { $sum: 1 } } },
       { $sort: { pnl: -1 } },
     ]),
   ]);

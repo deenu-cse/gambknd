@@ -18,6 +18,8 @@ export const updatePreferencesSchema = z
     oddsFormat: z.enum(ODDS_FORMATS).optional(),
     acceptBetterOdds: z.boolean().optional(),
     theme: z.enum(THEMES).optional(),
+    /** Exactly ten quick stakes, 1 to 1,000,000 tokens each, in minor units. */
+    stakePresets: z.array(z.number().int().min(100).max(100_000_000)).length(10).optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update');

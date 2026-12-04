@@ -3,10 +3,12 @@ import type { z } from 'zod';
 import { authOf, clientInfo } from '../../middleware/auth.js';
 import { parseOrThrow } from '../../middleware/validate.js';
 import { sendCreated, sendOk } from '../../utils/http.js';
-import { adminBetsQuery, listBetsQuery, type placeBetSchema } from './bets.schema.js';
+import { adminBetsQuery, listBetsQuery, pnlQuery, positionsQuery, type placeBetSchema } from './bets.schema.js';
 import { adminListBets, adminVoidOpenBet, getUserBet, listUserBets } from './bets.service.js';
 import { executeCashout, getCashoutQuote } from './cashout.service.js';
 import { placeBet } from './placement.service.js';
+import { bettingPnl } from './pnl.service.js';
+import { matchPositions } from './positions.service.js';
 
 export async function place(req: Request, res: Response): Promise<void> {
   const { userId } = authOf(req);
@@ -24,6 +26,18 @@ export async function list(req: Request, res: Response): Promise<void> {
     ...(q.matchId ? { matchId: q.matchId } : {}),
   });
   sendOk(res, page.items, { nextCursor: page.nextCursor, pageSize: q.limit });
+}
+
+export async function positions(req: Request, res: Response): Promise<void> {
+  const q = parseOrThrow(positionsQuery, req.query);
+  sendOk(res, await matchPositions(authOf(req).userId, q.matchId));
+}
+
+export async function pnl(req: Request, res: Response): Promise<void> {
+  const q = parseOrThrow(pnlQuery, req.query);
+  const to = q.to ?? new Date();
+  const from = q.from ?? new Date(to.getTime() - 30 * 86_400_000);
+  sendOk(res, await bettingPnl(authOf(req).userId, from, to), { from, to });
 }
 
 export async function getOne(req: Request, res: Response): Promise<void> {

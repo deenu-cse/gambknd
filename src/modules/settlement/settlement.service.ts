@@ -5,12 +5,12 @@ import { publish } from '../../realtime/bus.js';
 import { AppError } from '../../utils/errors.js';
 import { withLock } from '../../utils/lock.js';
 import { recordAudit, SYSTEM_ACTOR, type AuditActor } from '../audit/audit.service.js';
-import { Bet, type IBet, type LegResultStatus } from '../bets/bet.model.js';
+import { Bet, riskOf, sideOf, type IBet, type LegResultStatus } from '../bets/bet.model.js';
 import { toAdminBetView, toBetView } from '../bets/bet.views.js';
-import { settleLegs, type LegResult } from '../bets/math.js';
+import { settleLay, settleLegs, type LegResult } from '../bets/math.js';
 import { acceptPendingBet } from '../bets/placement.service.js';
 import { recordSettlement } from '../leaderboard/leaderboard.service.js';
-import { addExposure } from '../markets/liability.js';
+import { bookBet } from '../markets/liability.js';
 import { Market, type IMarket, type ISelection, type MarketResult } from '../markets/market.model.js';
 import { toMarketView } from '../markets/market.views.js';
 import { BallEventModel, Match } from '../matches/match.model.js';
@@ -42,7 +42,9 @@ export async function settleBet(betId: string): Promise<IBet | null> {
     const o = legOutcome(l, markets.get(l.marketId.toString()));
     return { ...l, result: o.result, deadHeatWays: o.ways };
   });
-  const outcome = settleLegs(bet.stake, legs.map((l): LegResult => ({ outcome: l.result, odds: l.odds, ...(l.deadHeatWays ? { deadHeatWays: l.deadHeatWays } : {}) })));
+  const legResults = legs.map((l): LegResult => ({ outcome: l.result, odds: l.odds, ...(l.deadHeatWays ? { deadHeatWays: l.deadHeatWays } : {}) }));
+  const risk = riskOf(bet);
+  const outcome = sideOf(bet) === 'LAY' && legResults[0] ? settleLay(bet.stake, risk, legResults[0]) : settleLegs(bet.stake, legResults);
 
   if (outcome.status === 'PENDING') {
     await Bet.updateOne({ _id: bet._id, version: bet.version }, { $set: { legs }, $inc: { version: 1 } });
@@ -62,9 +64,9 @@ export async function settleBet(betId: string): Promise<IBet | null> {
     );
     if (!updated) return null; // settled concurrently; the other run did the postings
     if (outcome.status === 'VOID') {
-      await transferInSession({ from: lockedAccount(userId), to: availableAccount(userId), amount: bet.stake, type: 'BET_REFUND', idempotencyKey: key('refund'), ref }, session);
+      await transferInSession({ from: lockedAccount(userId), to: availableAccount(userId), amount: risk, type: 'BET_REFUND', idempotencyKey: key('refund'), ref }, session);
     } else {
-      await transferInSession({ from: lockedAccount(userId), to: 'house', amount: bet.stake, type: 'BET_STAKE_CAPTURE', idempotencyKey: key('capture'), ref }, session);
+      await transferInSession({ from: lockedAccount(userId), to: 'house', amount: risk, type: 'BET_STAKE_CAPTURE', idempotencyKey: key('capture'), ref }, session);
       if (outcome.payout > 0) {
         await transferInSession({ from: 'house', to: availableAccount(userId), amount: outcome.payout, type: 'BET_PAYOUT', idempotencyKey: key('payout'), ref }, session);
       }
@@ -73,8 +75,8 @@ export async function settleBet(betId: string): Promise<IBet | null> {
   });
   if (!settled) return null;
 
-  for (const leg of bet.legs) await addExposure(leg.marketId.toString(), leg.selectionId, bet.stake, bet.potentialReturn, -1);
-  if (settled.status !== 'VOID') await recordSettlement(userId, settled.stake, settled.payout, now);
+  await bookBet(bet, -1);
+  if (settled.status !== 'VOID') await recordSettlement(userId, risk, settled.payout, now);
   await notifyWalletChanged([userId], 'BET_SETTLED');
   await publish('bet.updated', { userId, bet: toBetView(settled) });
   await publish('admin.bet', { event: 'settled', bet: toAdminBetView(settled) });
@@ -83,7 +85,7 @@ export async function settleBet(betId: string): Promise<IBet | null> {
     userId,
     type: 'BET_SETTLED',
     title: headline[settled.status] ?? 'Bet settled',
-    body: `${settled.kind === 'ACCA' ? `Combo of ${settled.legs.length} picks` : `${first?.selectionName ?? ''} (${first?.marketName ?? ''})`}: ${settled.status === 'LOST' ? `you bet ${tokens(settled.stake)}` : `you got ${tokens(settled.payout)}`}`,
+    body: `${settled.kind === 'ACCA' ? `Combo of ${settled.legs.length} picks` : `${first?.selectionName ?? ''} (${first?.marketName ?? ''})`}: ${settled.status === 'LOST' ? `you lost ${tokens(risk)}` : `you got ${tokens(settled.payout)}`}`,
     data: { betId, status: settled.status, payout: settled.payout },
     dedupeKey: `settled:${betId}:r${round}`,
   });

@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { registerAgent, STRONG_PASSWORD, useTestApp } from '../../tests/helpers.js';
+import { DEFAULT_STAKE_PRESETS } from './user.model.js';
 
 const { app } = useTestApp();
 
@@ -10,7 +11,7 @@ describe('profile & preferences', () => {
     const res = await agent.patch('/api/users/me').send({ name: 'Renamed' }).expect(200);
     expect(res.body.data.name).toBe('Renamed');
     const prefs = await agent.patch('/api/users/me/preferences').send({ oddsFormat: 'fractional', acceptBetterOdds: false }).expect(200);
-    expect(prefs.body.data.preferences).toEqual({ oddsFormat: 'fractional', acceptBetterOdds: false, theme: 'dark' });
+    expect(prefs.body.data.preferences).toEqual({ oddsFormat: 'fractional', acceptBetterOdds: false, theme: 'dark', stakePresets: DEFAULT_STAKE_PRESETS });
   });
 
   it('rejects unknown fields and role escalation', async () => {

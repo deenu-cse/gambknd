@@ -1,10 +1,13 @@
-import type { IBet } from './bet.model.js';
+import { riskOf, sideOf, type BetSide, type IBet } from './bet.model.js';
 
 export interface BetView {
   id: string;
   kind: IBet['kind'];
+  side: BetSide;
   status: IBet['status'];
   stake: number;
+  /** Tokens locked while open: the stake for a back, the backer's winnings for a lay. */
+  liability: number;
   odds: number;
   potentialReturn: number;
   payout: number;
@@ -35,8 +38,10 @@ export function toBetView(b: IBet): BetView {
   return {
     id: b._id.toString(),
     kind: b.kind,
+    side: sideOf(b),
     status: b.status,
     stake: b.stake,
+    liability: riskOf(b),
     odds: b.odds,
     potentialReturn: b.potentialReturn,
     payout: b.payout,

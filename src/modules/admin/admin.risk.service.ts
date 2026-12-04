@@ -74,7 +74,8 @@ async function biggestBets() {
 async function unusualWinRates(minBets: number, days: number) {
   const since = new Date(Date.now() - days * DAY_MS);
   const rows = await Bet.aggregate<{ _id: Types.ObjectId; bets: number; wins: number; expected: number; variance: number; staked: number; returned: number }>([
-    { $match: { settledAt: { $gte: since }, status: { $in: ['WON', 'LOST'] } } },
+    // Implied probability 1/odds only describes back bets, so lays stay out of this statistic.
+    { $match: { settledAt: { $gte: since }, status: { $in: ['WON', 'LOST'] }, side: { $ne: 'LAY' } } },
     { $project: { userId: 1, stake: 1, payout: 1, won: { $cond: [{ $eq: ['$status', 'WON'] }, 1, 0] }, p: { $divide: [100, '$odds'] } } },
     {
       $group: {

@@ -13,10 +13,13 @@ import { bullmqAcceptanceScheduler, scheduleBetSweeper, startBetsWorker } from '
 import { setAcceptanceScheduler } from '../modules/bets/placement.service.js';
 import { bullmqSettlementScheduler, scheduleSettlementCatchUp, startSettlementWorker } from './settlement.worker.js';
 import { onMatchChangeSettle, setSettlementScheduler } from '../modules/settlement/settlement.handler.js';
+import { enableNewMarketTypes } from '../modules/settings/settings.service.js';
 
 /** Background process: `npm run worker`. Runs separately from the API so jobs survive API restarts. */
 async function main(): Promise<void> {
   await connectMongo(env.MONGO_URI);
+  const added = await enableNewMarketTypes();
+  if (added.length > 0) logger.info({ added }, 'new market types switched on');
   setReopenScheduler(bullmqReopenScheduler);
   setAcceptanceScheduler(bullmqAcceptanceScheduler);
   // The market engine reacts to every synced change: create, price, suspend, close.

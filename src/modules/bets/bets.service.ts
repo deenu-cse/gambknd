@@ -2,10 +2,10 @@ import { Types } from 'mongoose';
 import { withTransaction } from '../../config/db.js';
 import { AppError } from '../../utils/errors.js';
 import { recordAudit, type AuditActor } from '../audit/audit.service.js';
-import { addExposure } from '../markets/liability.js';
+import { bookBet } from '../markets/liability.js';
 import { availableAccount, lockedAccount } from '../wallet/accounts.js';
 import { notifyWalletChanged, transferInSession } from '../wallet/ledger.service.js';
-import { Bet, OPEN_BET_STATUSES, SETTLED_BET_STATUSES, type BetStatus, type IBet } from './bet.model.js';
+import { Bet, riskOf, OPEN_BET_STATUSES, SETTLED_BET_STATUSES, type BetStatus, type IBet } from './bet.model.js';
 import { toAdminBetView, toBetView, type AdminBetView, type BetView } from './bet.views.js';
 import { announce } from './placement.service.js';
 import { notify, tokens } from '../notifications/notifications.service.js';
@@ -72,25 +72,24 @@ export async function adminVoidOpenBet(actor: AuditActor, betId: string, reason:
   if (!before) throw AppError.notFound('Bet');
   if (!OPEN_BET_STATUSES.includes(before.status)) throw new AppError('INVALID_STATE', 'Only open bets can be voided here; use resettlement for settled bets');
   const userId = before.userId.toString();
+  const risk = riskOf(before);
   const voided: IBet = await withTransaction(async (session) => {
     const updated = await Bet.findOneAndUpdate(
       { _id: before._id, status: before.status },
-      { $set: { status: 'VOID', voidReason: reason, settledAt: new Date(), payout: before.stake, 'legs.$[].result': 'VOID' }, $inc: { version: 1 } },
+      { $set: { status: 'VOID', voidReason: reason, settledAt: new Date(), payout: risk, 'legs.$[].result': 'VOID' }, $inc: { version: 1 } },
       { new: true, lean: true, session },
     );
     if (!updated) throw new AppError('CONFLICT', 'Bet changed while voiding; retry');
     await transferInSession(
-      { from: lockedAccount(userId), to: availableAccount(userId), amount: before.stake, type: 'BET_REFUND', idempotencyKey: `void:${betId}`, ref: { type: 'bet', id: betId }, meta: { reason, actorId: actor.id } },
+      { from: lockedAccount(userId), to: availableAccount(userId), amount: risk, type: 'BET_REFUND', idempotencyKey: `void:${betId}`, ref: { type: 'bet', id: betId }, meta: { reason, actorId: actor.id } },
       session,
     );
     await recordAudit(actor, { action: 'bet.void', targetType: 'bet', targetId: betId, reason, before: { status: before.status, stake: before.stake }, after: { status: 'VOID' } }, session);
     return updated;
   });
-  if (before.status === 'ACCEPTED') {
-    for (const leg of before.legs) await addExposure(leg.marketId.toString(), leg.selectionId, before.stake, before.potentialReturn, -1);
-  }
+  if (before.status === 'ACCEPTED') await bookBet(before, -1);
   await notifyWalletChanged([userId], 'BET_REFUND');
   await announce(voided, 'voided');
-  await notify({ userId, type: 'BET_VOIDED', title: 'Bet cancelled', body: `The Gamb team cancelled your bet (${reason}). Your ${tokens(before.stake)} have been returned.`, data: { betId }, dedupeKey: `voided:${betId}` });
+  await notify({ userId, type: 'BET_VOIDED', title: 'Bet cancelled', body: `The Gamb team cancelled your bet (${reason}). Your ${tokens(risk)} have been returned.`, data: { betId }, dedupeKey: `voided:${betId}` });
   return toAdminBetView(voided);
 }
