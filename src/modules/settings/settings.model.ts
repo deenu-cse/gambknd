@@ -31,6 +31,8 @@ export interface ISettings {
   shadingStartBps: number;
   shadingMaxBoostBps: number;
   maintenance: { enabled: boolean; message: string };
+  /** WhatsApp number players can message for help: digits with country code, or '' for none. */
+  supportWhatsapp: string;
   providerMode: ProviderMode;
   version: number;
   updatedBy: string | null;
@@ -75,6 +77,7 @@ export const DEFAULT_SETTINGS: Omit<ISettings, '_id' | 'updatedAt' | 'updatedBy'
   shadingStartBps: 5_000,
   shadingMaxBoostBps: 1_500,
   maintenance: { enabled: false, message: '' },
+  supportWhatsapp: '',
   providerMode: 'replay',
 };
 
@@ -101,6 +104,7 @@ const settingsSchema = new Schema<ISettings>(
       enabled: { type: Boolean, default: false },
       message: { type: String, default: '', maxlength: 500 },
     },
+    supportWhatsapp: { type: String, default: '', match: /^(\d{8,15})?$/ },
     providerMode: { type: String, enum: PROVIDER_MODES, required: true },
     version: { type: Number, default: 0 },
     updatedBy: { type: String, default: null },

@@ -1,6 +1,7 @@
 import type { AuthContext } from '../../middleware/auth.js';
 import { getIo } from '../../realtime/socket.js';
 import { Bet, OPEN_BET_STATUSES } from '../bets/bet.model.js';
+import { countPendingTokenRequests } from '../tokenRequests/tokenRequests.service.js';
 import { User } from '../users/user.model.js';
 import { LedgerEntry } from '../wallet/ledger.model.js';
 import { Wallet } from '../wallet/wallet.model.js';
@@ -50,7 +51,7 @@ export async function getOverview(now = new Date()) {
   const today = utcDayStart(now);
   const d7 = new Date(today.getTime() - 6 * DAY_MS);
   const d30 = new Date(today.getTime() - 29 * DAY_MS);
-  const [totalUsers, newToday, suspended, activeNow, circulation, staked, openBets, liability, pnl] = await Promise.all([
+  const [totalUsers, newToday, suspended, activeNow, circulation, staked, openBets, liability, pnl, pendingTokenRequests] = await Promise.all([
     User.countDocuments({ role: 'user' }),
     User.countDocuments({ role: 'user', createdAt: { $gte: today } }),
     User.countDocuments({ status: 'suspended' }),
@@ -63,6 +64,7 @@ export async function getOverview(now = new Date()) {
     Bet.countDocuments({ status: { $in: OPEN_BET_STATUSES } }),
     totalLiability(),
     housePnlByDay(d30),
+    countPendingTokenRequests(),
   ]);
   return {
     users: { total: totalUsers, newToday, suspended, activeNow },
@@ -70,6 +72,7 @@ export async function getOverview(now = new Date()) {
     today: { staked: staked[0]?.stake ?? 0, bets: staked[0]?.bets ?? 0 },
     openBets,
     totalLiability: liability,
+    pendingTokenRequests,
     housePnl: { today: sumSince(pnl, today), d7: sumSince(pnl, d7), d30: sumSince(pnl, d30) },
     generatedAt: now,
   };

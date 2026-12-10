@@ -24,6 +24,8 @@ export interface BusEvents {
   /** Admin live feed (bets monitor) and risk view. */
   'admin.bet': { event: 'placed' | 'accepted' | 'rejected' | 'cashed_out' | 'voided' | 'settled'; bet: AdminBetView };
   'admin.liability': { matchId: string; marketId: string; book: MarketBook };
+  /** A player's token request was created or answered: the admin queue refreshes. */
+  'admin.token_request': { event: 'created' | 'approved' | 'rejected' | 'cancelled'; id: string; userId: string };
   'notification.new': { userId: string; notification: NotificationView };
   'leaderboard.updated': { period: 'daily' | 'weekly' | 'all' };
 }

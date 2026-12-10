@@ -30,6 +30,7 @@ function toPlain(doc: ISettings & { defaultMarginsBps: unknown }): PlatformSetti
     shadingStartBps: doc.shadingStartBps ?? DEFAULT_SETTINGS.shadingStartBps,
     shadingMaxBoostBps: doc.shadingMaxBoostBps ?? DEFAULT_SETTINGS.shadingMaxBoostBps,
     maintenance: { enabled: doc.maintenance.enabled, message: doc.maintenance.message },
+    supportWhatsapp: doc.supportWhatsapp ?? '',
     providerMode: doc.providerMode,
     version: doc.version,
     updatedBy: doc.updatedBy,

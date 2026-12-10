@@ -42,6 +42,8 @@ export const cashoutSchema = z.object({ quoteToken: z.string().min(20).max(1000)
 export const adminBetsQuery = z
   .object({
     status: z.enum(BET_STATUSES).optional(),
+    /** open = waiting to settle, settled = won, lost, void or cashed out. Ignored when status is given. */
+    bucket: z.enum(['open', 'settled']).optional(),
     userId: objectId.optional(),
     matchId: objectId.optional(),
     marketId: objectId.optional(),

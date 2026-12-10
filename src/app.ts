@@ -22,6 +22,7 @@ import { createBetsRouter } from './modules/bets/bets.routes.js';
 import { createNotificationsRouter } from './modules/notifications/notifications.routes.js';
 import { createLeaderboardRouter } from './modules/leaderboard/leaderboard.routes.js';
 import { createCompareRouter } from './modules/compare/compare.routes.js';
+import { createTokenRequestsRouter } from './modules/tokenRequests/tokenRequests.routes.js';
 import { sendOk } from './utils/http.js';
 import { getSettings } from './modules/settings/settings.service.js';
 import { AppError } from './utils/errors.js';
@@ -81,7 +82,7 @@ export function createApp(): Express {
   // Public platform status for the frontends' maintenance banner.
   api.get('/status', async (_req, res) => {
     const settings = await getSettings();
-    sendOk(res, { maintenance: settings.maintenance, providerMode: settings.providerMode, unitsPerToken: 100, serverTime: new Date() });
+    sendOk(res, { maintenance: settings.maintenance, providerMode: settings.providerMode, supportWhatsapp: settings.supportWhatsapp, unitsPerToken: 100, serverTime: new Date() });
   });
   api.use(createLimiter({ name: 'global', windowMs: 60_000, limit: 600 }));
   api.use(requireJsonForMutations);
@@ -89,6 +90,7 @@ export function createApp(): Express {
   api.use('/admin/auth', createAuthRouter('admin'));
   api.use('/users', createUsersRouter());
   api.use('/wallet', createWalletRouter());
+  api.use('/token-requests', createTokenRequestsRouter());
   api.use('/bets', createBetsRouter());
   api.use('/notifications', createNotificationsRouter());
   api.use('/leaderboard', createLeaderboardRouter());

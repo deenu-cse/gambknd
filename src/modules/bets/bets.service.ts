@@ -39,6 +39,7 @@ export async function getUserBet(userId: string, betId: string): Promise<BetView
 
 export interface AdminBetQuery {
   status?: BetStatus;
+  bucket?: 'open' | 'settled';
   userId?: string;
   matchId?: string;
   marketId?: string;
@@ -50,6 +51,7 @@ export interface AdminBetQuery {
 export async function adminListBets(q: AdminBetQuery): Promise<{ items: AdminBetView[]; nextCursor: string | null }> {
   const filter: Record<string, unknown> = {};
   if (q.status) filter.status = q.status;
+  else if (q.bucket) filter.status = { $in: q.bucket === 'open' ? OPEN_BET_STATUSES : SETTLED_BET_STATUSES };
   if (q.userId) filter.userId = new Types.ObjectId(q.userId);
   if (q.matchId) filter['legs.matchId'] = new Types.ObjectId(q.matchId);
   if (q.marketId) filter['legs.marketId'] = new Types.ObjectId(q.marketId);

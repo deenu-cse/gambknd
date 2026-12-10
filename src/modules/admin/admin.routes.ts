@@ -12,6 +12,8 @@ import * as bets from '../bets/bets.controller.js';
 import { voidBetSchema } from '../bets/bets.schema.js';
 import * as settlement from '../settlement/settlement.controller.js';
 import { customMarketSchema, editMarketSchema, reasonSchema } from '../markets/markets.schema.js';
+import * as tokenRequests from '../tokenRequests/tokenRequests.controller.js';
+import { approveTokenRequestSchema, rejectTokenRequestSchema } from '../tokenRequests/tokenRequests.schema.js';
 
 /** Everything under /api/admin except /api/admin/auth. Admin-realm token + staff role required. */
 export function createAdminRouter(): Router {
@@ -41,6 +43,10 @@ export function createAdminRouter(): Router {
   r.get('/users/:id/ledger', wallet.getUserLedger);
   r.post('/users/:id/credit', moneyLimiter, validateBody(adminAdjustmentSchema), wallet.postCredit);
   r.post('/users/:id/debit', moneyLimiter, validateBody(adminAdjustmentSchema), wallet.postDebit);
+
+  r.get('/token-requests', tokenRequests.adminList);
+  r.post('/token-requests/:id/approve', moneyLimiter, validateBody(approveTokenRequestSchema), tokenRequests.approve);
+  r.post('/token-requests/:id/reject', validateBody(rejectTokenRequestSchema), tokenRequests.reject);
 
   r.get('/reconciliation/runs', wallet.getReconciliationRuns);
   r.get('/reconciliation/runs/:id', wallet.getReconciliationRunById);

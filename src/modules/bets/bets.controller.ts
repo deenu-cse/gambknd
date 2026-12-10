@@ -57,6 +57,7 @@ export async function adminList(req: Request, res: Response): Promise<void> {
   const page = await adminListBets({
     limit: q.limit,
     ...(q.status ? { status: q.status } : {}),
+    ...(q.bucket ? { bucket: q.bucket } : {}),
     ...(q.userId ? { userId: q.userId } : {}),
     ...(q.matchId ? { matchId: q.matchId } : {}),
     ...(q.marketId ? { marketId: q.marketId } : {}),

@@ -81,6 +81,12 @@ export const settingsPatchSchema = z
     shadingMaxBoostBps: z.number().int().min(0).max(5_000).optional(),
     maintenance: z.object({ enabled: z.boolean(), message: z.string().trim().max(500) }).strict().optional(),
     providerMode: z.enum(PROVIDER_MODES).optional(),
+    /** Spaces, dashes, brackets and a leading + are dropped: wa.me links take bare digits. */
+    supportWhatsapp: z
+      .string()
+      .transform((s) => s.replace(/[\s()+-]/g, ''))
+      .pipe(z.string().regex(/^(\d{8,15})?$/, 'Use 8 to 15 digits with the country code, or leave it empty'))
+      .optional(),
     reason,
   })
   .strict();
