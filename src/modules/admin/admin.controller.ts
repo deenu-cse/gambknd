@@ -1,12 +1,12 @@
 import type { Request, Response } from 'express';
 import { authOf } from '../../middleware/auth.js';
 import { parseOrThrow } from '../../middleware/validate.js';
-import { sendOk } from '../../utils/http.js';
+import { sendCreated, sendOk } from '../../utils/http.js';
 import { getSettings } from '../settings/settings.service.js';
 import { adminGetMatch, adminListMatches } from './admin.matches.service.js';
 import { getCharts, getOverview } from './admin.overview.service.js';
 import { getRisk } from './admin.risk.service.js';
-import { adminMatchesQuery, adminUsersQuery, auditQuery, chartsQuery, ledgerQuery, riskQuery, type SettingsPatchBody } from './admin.schema.js';
+import { adminMatchesQuery, adminUsersQuery, auditQuery, chartsQuery, ledgerQuery, riskQuery, type AdminCreateUserBody, type SettingsPatchBody } from './admin.schema.js';
 import { auditFacets, searchAudit, searchLedger } from './admin.search.service.js';
 import { patchSettings } from './admin.settings.service.js';
 import { getSystemHealth } from './admin.system.service.js';
@@ -31,6 +31,10 @@ export async function listUsers(req: Request, res: Response): Promise<void> {
   const q = parseOrThrow(adminUsersQuery, req.query);
   const page = await users.listUsers(q);
   sendOk(res, page.items, { nextCursor: page.nextCursor, pageSize: q.limit });
+}
+
+export async function createUser(req: Request, res: Response): Promise<void> {
+  sendCreated(res, await users.createUser(actor(req), req.body as AdminCreateUserBody));
 }
 
 export async function getUser(req: Request, res: Response): Promise<void> {

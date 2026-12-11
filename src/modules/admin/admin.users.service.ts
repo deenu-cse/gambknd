@@ -4,6 +4,8 @@ import { getIo } from '../../realtime/socket.js';
 import { AppError } from '../../utils/errors.js';
 import { AuditLog } from '../audit/audit.model.js';
 import { recordAudit, type AuditActor } from '../audit/audit.service.js';
+import { hashPassword } from '../auth/password.js';
+import { provisionNewUser } from '../auth/provisioning.js';
 import { revokeAllSessions } from '../auth/session.service.js';
 import { Session } from '../auth/session.model.js';
 import { Bet, OPEN_BET_STATUSES } from '../bets/bet.model.js';
@@ -11,7 +13,7 @@ import { User, isStaff, type IUser } from '../users/user.model.js';
 import { toPublicUser } from '../users/user.serializer.js';
 import { Wallet } from '../wallet/wallet.model.js';
 import { getWalletSummary } from '../wallet/wallet.service.js';
-import type { AdminUsersQuery } from './admin.schema.js';
+import type { AdminCreateUserBody, AdminUsersQuery } from './admin.schema.js';
 
 const ID_PATTERN = /^[a-f0-9]{24}$/i;
 const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -179,5 +181,29 @@ export async function resetLimits(actor: AuditActor, id: string, reason: string)
     );
     await recordAudit(actor, { action: 'user.reset_limits', targetType: 'user', targetId: id, reason, before: { dailyStakeLimit, dailyLossLimit, pendingIncrease }, after: { dailyStakeLimit: null, dailyLossLimit: null, pendingIncrease: null } }, session);
   });
+  return getUserDetail(id);
+}
+
+/**
+ * Opens an account on someone's behalf. A player gets a wallet and the welcome bonus, exactly as
+ * if they had signed up; the email counts as verified because a staff member vouched for it.
+ * Admin accounts have no wallet, and only a superadmin may create one.
+ */
+export async function createUser(actor: AuditActor & { id: string }, input: AdminCreateUserBody) {
+  if (input.role === 'admin' && actor.role !== 'superadmin') throw AppError.forbidden('Only a superadmin can create admin accounts');
+  if (await User.exists({ email: input.email })) throw new AppError('EMAIL_TAKEN', 'An account with this email already exists');
+  const passwordHash = await hashPassword(input.password);
+  let id: string;
+  if (input.role === 'user') {
+    id = (await provisionNewUser({ name: input.name, email: input.email, passwordHash, emailVerified: true }))._id.toString();
+  } else {
+    try {
+      id = (await User.create({ name: input.name, email: input.email, passwordHash, role: 'admin', emailVerified: true }))._id.toString();
+    } catch (err) {
+      if ((err as { code?: number }).code === 11000) throw new AppError('EMAIL_TAKEN', 'An account with this email already exists');
+      throw err;
+    }
+  }
+  await recordAudit(actor, { action: 'user.create', targetType: 'user', targetId: id, reason: 'Account created by staff', after: { role: input.role, email: input.email } });
   return getUserDetail(id);
 }

@@ -23,6 +23,7 @@ import { createNotificationsRouter } from './modules/notifications/notifications
 import { createLeaderboardRouter } from './modules/leaderboard/leaderboard.routes.js';
 import { createCompareRouter } from './modules/compare/compare.routes.js';
 import { createTokenRequestsRouter } from './modules/tokenRequests/tokenRequests.routes.js';
+import { createWithdrawalsRouter } from './modules/withdrawals/withdrawals.routes.js';
 import { sendOk } from './utils/http.js';
 import { getSettings } from './modules/settings/settings.service.js';
 import { AppError } from './utils/errors.js';
@@ -91,6 +92,7 @@ export function createApp(): Express {
   api.use('/users', createUsersRouter());
   api.use('/wallet', createWalletRouter());
   api.use('/token-requests', createTokenRequestsRouter());
+  api.use('/withdrawals', createWithdrawalsRouter());
   api.use('/bets', createBetsRouter());
   api.use('/notifications', createNotificationsRouter());
   api.use('/leaderboard', createLeaderboardRouter());

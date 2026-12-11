@@ -4,7 +4,7 @@ import { createLimiter, userKey } from '../../middleware/rateLimit.js';
 import { validateBody } from '../../middleware/validate.js';
 import { adminAdjustmentSchema } from '../wallet/wallet.schema.js';
 import * as admin from './admin.controller.js';
-import { adminReasonSchema, settingsPatchSchema } from './admin.schema.js';
+import { adminCreateUserSchema, adminReasonSchema, settingsPatchSchema } from './admin.schema.js';
 import * as wallet from './admin.wallet.controller.js';
 import * as matches from './admin.matches.controller.js';
 import * as markets from '../markets/markets.controller.js';
@@ -14,6 +14,8 @@ import * as settlement from '../settlement/settlement.controller.js';
 import { customMarketSchema, editMarketSchema, reasonSchema } from '../markets/markets.schema.js';
 import * as tokenRequests from '../tokenRequests/tokenRequests.controller.js';
 import { approveTokenRequestSchema, rejectTokenRequestSchema } from '../tokenRequests/tokenRequests.schema.js';
+import * as withdrawals from '../withdrawals/withdrawals.controller.js';
+import { decideWithdrawalSchema } from '../withdrawals/withdrawals.schema.js';
 
 /** Everything under /api/admin except /api/admin/auth. Admin-realm token + staff role required. */
 export function createAdminRouter(): Router {
@@ -32,6 +34,7 @@ export function createAdminRouter(): Router {
   r.get('/system/health', admin.systemHealth);
 
   r.get('/users', admin.listUsers);
+  r.post('/users', createLimiter({ name: 'admin:create-user', windowMs: 60_000, limit: 20, key: userKey }), validateBody(adminCreateUserSchema), admin.createUser);
   r.get('/users/:id', admin.getUser);
   r.get('/users/:id/sessions', admin.getUserSessions);
   r.get('/users/:id/audit', admin.getUserAudit);
@@ -47,6 +50,11 @@ export function createAdminRouter(): Router {
   r.get('/token-requests', tokenRequests.adminList);
   r.post('/token-requests/:id/approve', moneyLimiter, validateBody(approveTokenRequestSchema), tokenRequests.approve);
   r.post('/token-requests/:id/reject', validateBody(rejectTokenRequestSchema), tokenRequests.reject);
+
+  r.get('/withdrawals/pending-count', withdrawals.adminPendingCount);
+  r.get('/withdrawals', withdrawals.adminList);
+  r.post('/withdrawals/:id/approve', moneyLimiter, validateBody(decideWithdrawalSchema), withdrawals.approve);
+  r.post('/withdrawals/:id/reject', moneyLimiter, validateBody(decideWithdrawalSchema), withdrawals.reject);
 
   r.get('/reconciliation/runs', wallet.getReconciliationRuns);
   r.get('/reconciliation/runs/:id', wallet.getReconciliationRunById);

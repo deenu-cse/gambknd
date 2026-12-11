@@ -144,6 +144,11 @@ async function bridgeBus(server: Server): Promise<() => Promise<void>> {
           admin.local.to('admin').emit('admin:token-request', p);
           return;
         }
+        case 'admin.withdrawal': {
+          const p = JSON.parse(message) as BusEvents['admin.withdrawal'];
+          admin.local.to('admin').emit('admin:withdrawal', p);
+          return;
+        }
         default:
           return;
       }

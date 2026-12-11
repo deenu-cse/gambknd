@@ -1,6 +1,6 @@
 import { Schema, model, type Types } from 'mongoose';
 
-export const NOTIFICATION_TYPES = ['BET_SETTLED', 'BET_REJECTED', 'BET_RESETTLED', 'BET_VOIDED', 'CASHOUT', 'BONUS_AVAILABLE', 'ADMIN_CREDIT', 'ADMIN_DEBIT', 'TOKEN_REQUEST', 'SYSTEM'] as const;
+export const NOTIFICATION_TYPES = ['BET_SETTLED', 'BET_REJECTED', 'BET_RESETTLED', 'BET_VOIDED', 'CASHOUT', 'BONUS_AVAILABLE', 'ADMIN_CREDIT', 'ADMIN_DEBIT', 'TOKEN_REQUEST', 'WITHDRAWAL', 'SYSTEM'] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 export interface INotification {

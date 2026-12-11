@@ -5,6 +5,7 @@ import { MARKET_TYPES } from '../markets/types.js';
 import { PROVIDER_MODES } from '../settings/settings.model.js';
 import { USER_ROLES, USER_STATUSES } from '../users/user.model.js';
 import { LEDGER_TYPES } from '../wallet/accounts.js';
+import { emailSchema, passwordSchema } from '../auth/password.js';
 
 const objectId = z.string().refine((v) => Types.ObjectId.isValid(v), 'invalid id');
 const page = { cursor: objectId.optional(), limit: z.coerce.number().int().min(1).max(100).default(25) };
@@ -13,6 +14,17 @@ const units = z.number().int().positive();
 const reason = z.string().trim().min(5, 'Give a reason (at least 5 characters)').max(500);
 
 export const adminReasonSchema = z.object({ reason }).strict();
+
+/** Staff open an account for someone: same name, email and password rules as signing up. */
+export const adminCreateUserSchema = z
+  .object({
+    name: z.string().trim().min(2, 'Name is too short').max(60),
+    email: emailSchema,
+    password: passwordSchema,
+    /** Only a superadmin can create another admin. */
+    role: z.enum(['user', 'admin']).default('user'),
+  })
+  .strict();
 
 export const adminUsersQuery = z
   .object({ q: z.string().trim().max(100).optional(), status: z.enum(USER_STATUSES).optional(), role: z.enum(USER_ROLES).optional(), ...page })
@@ -96,3 +108,4 @@ export type AdminMatchesQuery = z.infer<typeof adminMatchesQuery>;
 export type LedgerQuery = z.infer<typeof ledgerQuery>;
 export type AuditQuery = z.infer<typeof auditQuery>;
 export type SettingsPatchBody = z.infer<typeof settingsPatchSchema>;
+export type AdminCreateUserBody = z.infer<typeof adminCreateUserSchema>;

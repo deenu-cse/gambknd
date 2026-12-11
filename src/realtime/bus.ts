@@ -26,6 +26,7 @@ export interface BusEvents {
   'admin.liability': { matchId: string; marketId: string; book: MarketBook };
   /** A player's token request was created or answered: the admin queue refreshes. */
   'admin.token_request': { event: 'created' | 'approved' | 'rejected' | 'cancelled'; id: string; userId: string };
+  'admin.withdrawal': { event: 'created' | 'approved' | 'rejected' | 'cancelled'; id: string; userId: string };
   'notification.new': { userId: string; notification: NotificationView };
   'leaderboard.updated': { period: 'daily' | 'weekly' | 'all' };
 }

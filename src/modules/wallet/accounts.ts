@@ -10,7 +10,7 @@ import { Types } from 'mongoose';
  * wallet.balance (total) = user:<id> + user:<id>:locked.
  * System accounts may go negative: they are where tokens come from.
  */
-export const SYSTEM_ACCOUNTS = ['house', 'bonus_pool', 'admin_mint'] as const;
+export const SYSTEM_ACCOUNTS = ['house', 'bonus_pool', 'admin_mint', 'withdrawal_clearing', 'payout_outflow'] as const;
 export type SystemAccount = (typeof SYSTEM_ACCOUNTS)[number];
 export type UserAccount = `user:${string}`;
 export type LedgerAccount = SystemAccount | UserAccount;
@@ -26,6 +26,9 @@ export const LEDGER_TYPES = [
   'BET_PAYOUT', // house → available for a winning bet
   'CASHOUT', // house → available for a cash-out
   'BET_RESETTLE_REVERSAL', // undoes a previous settlement posting
+  'WITHDRAWAL_REQUEST',
+  'WITHDRAWAL_REFUND',
+  'WITHDRAWAL_PAID',
 ] as const;
 export type LedgerType = (typeof LEDGER_TYPES)[number];
 
@@ -71,6 +74,9 @@ const ROUTES: Record<LedgerType, Route[]> = {
     { from: 'house', to: 'locked' }, // un-capture a stake (bet becomes open again)
     { from: 'available', to: 'locked', sameUser: true }, // undo a refund
   ],
+  WITHDRAWAL_REQUEST: [{ from: 'available', to: 'withdrawal_clearing' }],
+  WITHDRAWAL_REFUND: [{ from: 'withdrawal_clearing', to: 'available' }],
+  WITHDRAWAL_PAID: [{ from: 'withdrawal_clearing', to: 'payout_outflow' }],
 };
 
 function matches(side: Kind | SystemAccount, acc: ParsedAccount): boolean {
