@@ -46,6 +46,18 @@ const envSchema = z.object({
   CRICAPI_TIMEOUT_MS: z.coerce.number().int().min(1000).default(8000),
   CRICAPI_BBB_ENABLED: bool.default('true'),
   CRICAPI_SCORECARD_ENABLED: bool.default('true'),
+  // Sportmonks Cricket v2: ball-by-ball for every league in the plan. Used for live data when the
+  // token is set (LIVE_DATA_PROVIDER=auto), CricAPI otherwise.
+  LIVE_DATA_PROVIDER: z.enum(['auto', 'sportmonks', 'cricapi']).default('auto'),
+  SPORTMONKS_API_TOKEN: z.string().optional(),
+  SPORTMONKS_BASE_URL: z.string().url().default('https://cricket.sportmonks.com/api/v2.0'),
+  SPORTMONKS_TIMEOUT_MS: z.coerce.number().int().min(1000).default(8000),
+  // Fastest poll while a match is in play. The poller also spreads calls over each endpoint's
+  // hourly limit (read from the response headers), so a small plan polls less often by itself.
+  SPORTMONKS_LIVE_POLL_MS: z.coerce.number().int().min(1000).default(3000),
+  // When nothing is in play or about to start.
+  SPORTMONKS_IDLE_POLL_MS: z.coerce.number().int().min(5000).default(300_000),
+  SPORTMONKS_FIXTURE_SYNC_MS: z.coerce.number().int().min(60_000).default(30 * 60 * 1000),
   POLLER_TICK_MS: z.coerce.number().int().min(500).default(2000),
   LIVE_POLL_MIN_MS: z.coerce.number().int().min(1000).default(4000),
   UPCOMING_POLL_MS: z.coerce.number().int().min(10_000).default(300_000),

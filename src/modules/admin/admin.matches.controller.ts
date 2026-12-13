@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { z } from 'zod';
 import { authOf } from '../../middleware/auth.js';
 import { getReplayStore, providerFor, ProviderError } from '../../providers/cricket/index.js';
+import { SportmonksProvider } from '../../providers/cricket/live/sportmonksProvider.js';
 import { replayScripts } from '../../providers/cricket/replay/scripts.js';
 import type { ReplayAction } from '../../providers/cricket/replay/sessions.js';
 import { AppError } from '../../utils/errors.js';
@@ -98,11 +99,17 @@ export async function resyncMatch(req: Request, res: Response): Promise<void> {
   if (!Types.ObjectId.isValid(id)) throw AppError.notFound('Match');
   const match = await Match.findById(id).lean();
   if (!match) throw AppError.notFound('Match');
-  const provider = providerFor(match.source);
+  const provider = providerFor(match.source, match.providerRef.id);
   if (!provider) throw new AppError('SERVICE_UNAVAILABLE', 'Provider for this match is not configured');
   try {
-    const detail = await provider.getMatchDetail(match.providerRef.id);
-    const balls = detail.capabilities.ballByBall && provider.capabilities().ballByBall ? await provider.getBallByBall(match.providerRef.id) : [];
+    // Sportmonks returns the match and its balls in one call; others need two.
+    const { match: detail, balls } =
+      provider instanceof SportmonksProvider
+        ? await provider.getFullMatch(match.providerRef.id)
+        : await (async () => {
+            const d = await provider.getMatchDetail(match.providerRef.id);
+            return { match: d, balls: d.capabilities.ballByBall && provider.capabilities().ballByBall ? await provider.getBallByBall(match.providerRef.id) : [] };
+          })();
     const change = await syncMatch(detail, { balls });
     await recordAudit(actor(req), { action: 'match.resync', targetType: 'match', targetId: id });
     sendOk(res, { changed: change !== null, status: detail.status });

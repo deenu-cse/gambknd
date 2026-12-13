@@ -6,7 +6,7 @@ import { Series, Team } from './catalog.models.js';
 import { computeCurrentState } from './liveState.js';
 import { cacheLiveView } from './matchCache.js';
 import { dispatchMatchChange, type MatchChange } from './matchEvents.js';
-import { BallEventModel, Match, type IBallEvent, type IMatch } from './match.model.js';
+import { BallEventModel, Match, type IBallEvent, type IMatch, type PenaltyMark } from './match.model.js';
 import { toBallView, toLiveView } from './match.views.js';
 
 const MAX_BALL_EVENTS_PER_SYNC = 12;
@@ -85,6 +85,81 @@ async function insertNewBalls(matchId: Types.ObjectId, balls: readonly BallEvent
   }
 }
 
+/** Feeds fill in or correct recent deliveries (the catcher of a wicket, a miskeyed run): re-check the last four overs of each innings. */
+const REVISE_WINDOW = 24;
+const REVISABLE = ['over', 'ballInOver', 'batterId', 'batterName', 'nonStrikerId', 'bowlerId', 'bowlerName', 'runsBat', 'extras', 'totalRuns', 'isLegal', 'isBoundary', 'wicket', 'commentary', 'scoreAfter'] as const;
+
+/** Stable JSON: keys sorted, null and undefined fields dropped (the store may keep one as the other). */
+const canon = (v: unknown): string =>
+  JSON.stringify(v ?? null, (_k, x: unknown) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(
+          Object.entries(x as Record<string, unknown>)
+            .filter(([, y]) => y !== null && y !== undefined)
+            .sort(([a], [b]) => a.localeCompare(b)),
+        )
+      : x,
+  );
+
+/** Updates stored balls among the last few of each innings whose details the provider has since changed. */
+async function reviseRecentBalls(matchId: Types.ObjectId, balls: readonly BallEvent[]): Promise<IBallEvent[]> {
+  const byInnings = new Map<number, BallEvent[]>();
+  for (const b of balls) byInnings.set(b.innings, [...(byInnings.get(b.innings) ?? []), b]);
+  const recent = [...byInnings.values()].flatMap((list) => [...list].sort((a, b) => a.seq - b.seq).slice(-REVISE_WINDOW));
+  if (recent.length === 0) return [];
+  const incoming = new Map(recent.map((b) => [`${b.innings}:${b.seq}`, b]));
+  const stored = await BallEventModel.find({ matchId, $or: recent.map((b) => ({ innings: b.innings, seq: b.seq })) }).lean();
+  const revised: IBallEvent[] = [];
+  for (const s of stored) {
+    const b = incoming.get(`${s.innings}:${s.seq}`);
+    if (!b) continue;
+    const patch = Object.fromEntries(REVISABLE.filter((f) => canon(s[f]) !== canon(b[f])).map((f) => [f, b[f] ?? null]));
+    if (Object.keys(patch).length === 0) continue;
+    const doc = await BallEventModel.findOneAndUpdate({ _id: s._id }, { $set: patch }, { new: true, lean: true });
+    if (doc) revised.push(doc);
+  }
+  return revised;
+}
+
+/**
+ * Notes penalty runs the scorecard has but no delivery carries, with the window of balls they
+ * appeared in (since the previous snapshot), so a market over a span of overs can tell whether
+ * they fall inside it. `before` is null when there's no history to go on: then "any time so far".
+ */
+async function trackUnplacedPenalty(
+  matchId: Types.ObjectId,
+  innings: readonly Innings[],
+  before: { marks: PenaltyMark[]; balls: Map<number, number> } | null,
+): Promise<PenaltyMark[]> {
+  const marks = [...(before?.marks ?? [])];
+  if (marks.length === 0 && !innings.some((i) => (i.extras?.penalty ?? 0) > 0)) return marks;
+  const placed = new Map(
+    (
+      await BallEventModel.aggregate<{ _id: number; runs: number }>([
+        { $match: { matchId } },
+        { $group: { _id: '$innings', runs: { $sum: '$extras.penalty' } } },
+      ])
+    ).map((r) => [r._id, r.runs]),
+  );
+  for (const inn of innings) {
+    const unplaced = Math.max(0, (inn.extras?.penalty ?? 0) - (placed.get(inn.number) ?? 0));
+    const noted = marks.filter((x) => x.innings === inn.number).reduce((s, x) => s + x.runs, 0);
+    if (unplaced > noted) {
+      const from = Math.min(before?.balls.get(inn.number) ?? 0, inn.balls);
+      marks.push({ innings: inn.number, from, to: inn.balls, runs: unplaced - noted });
+    }
+    // Put on a delivery after all, or taken back: drop the newest first.
+    for (let i = marks.length - 1, extra = noted - unplaced; i >= 0 && extra > 0; i--) {
+      const x = marks[i];
+      if (x?.innings !== inn.number) continue;
+      const cut = Math.min(extra, x.runs);
+      marks[i] = { ...x, runs: x.runs - cut };
+      extra -= cut;
+    }
+  }
+  return marks.filter((x) => x.runs > 0);
+}
+
 /**
  * Applies one provider snapshot. Idempotent: syncing the same snapshot twice changes nothing
  * except lastSyncedAt. Emits realtime events and match-change handlers only for real changes.
@@ -123,6 +198,8 @@ export async function syncMatch(pm: ProviderMatch, opts: { balls?: BallEvent[]; 
   const resultChanged = JSON.stringify(existing?.result ?? null) !== JSON.stringify(next.result);
   const completedBefore = new Set((existing?.innings ?? []).filter((i) => i.isComplete).map((i) => i.number));
   const wasStale = existing?.stale ?? false;
+  // Matches synced before penalty windows were tracked have no history to measure from.
+  const penaltyBefore = existing?.penaltyMarks ? { marks: existing.penaltyMarks, balls: new Map(existing.innings.map((i) => [i.number, i.balls])) } : null;
 
   doc.set(next);
   doc.seriesId = doc.seriesId ?? (await resolveSeriesId(pm));
@@ -132,12 +209,16 @@ export async function syncMatch(pm: ProviderMatch, opts: { balls?: BallEvent[]; 
   if (finished && !doc.endedAt) doc.endedAt = now;
 
   const newBalls = await insertNewBalls(doc._id, balls);
+  const revised = existing ? await reviseRecentBalls(doc._id, balls) : [];
+  doc.penaltyMarks = await trackUnplacedPenalty(doc._id, innings, penaltyBefore);
   if (changed || newBalls.length > 0 || !existing) {
     doc.currentState = computeCurrentState(innings, balls, existing?.currentState?.winProbabilityBps ?? null);
   }
   await doc.save();
   const saved = doc.toObject();
   const matchId = saved._id.toString();
+  // Corrected deliveries replace the copies viewers already have (same id).
+  for (const b of revised.slice(-MAX_BALL_EVENTS_PER_SYNC)) await publish('match.ball', { matchId, ball: toBallView(b) });
 
   if (!changed && newBalls.length === 0 && existing) {
     if (wasStale) await publish('match.stale', { matchId, stale: false });

@@ -30,6 +30,10 @@ function topCandidates(players: PlayerForm[], weight: (p: PlayerForm) => number 
 
 const preMatch = (ctx: PricingContext): boolean => ctx.match.status === 'UPCOMING' || ctx.match.status === 'TOSS';
 
+/** A feed that names the playing XIs before the start gets its player markets from them, not from season squads. */
+const squadsReady = (ctx: PricingContext): boolean =>
+  !ctx.match.capabilities.lineups || (ctx.match.squads.length >= 2 && ctx.match.squads.every((s) => s.lineup === true));
+
 /** Player-runs markets are offered for the top three in each batting order once they're at the crease. */
 const TOP_ORDER = 3;
 
@@ -47,7 +51,7 @@ export const playersDefinition: MarketDefinition = {
 
   specs(ctx) {
     const out: MarketSpec[] = [];
-    if (preMatch(ctx) && ctx.limitedOvers) {
+    if (preMatch(ctx) && ctx.limitedOvers && squadsReady(ctx)) {
       for (const team of ctx.match.teams) {
         const squad = ctx.squads[team.key] ?? [];
         if (squad.length < 5) continue;
@@ -95,7 +99,8 @@ export const playersDefinition: MarketDefinition = {
     const weigh = m.type === 'TOP_BATSMAN' ? battingWeight : bowlingWeight;
     const ids = new Set(m.selections.filter((s) => s.status === 'ACTIVE').map((s) => s.id));
     const weights = squad.filter((p) => ids.has(p.playerId)).map((p) => [p.playerId, weigh(p) ?? 0.1] as const);
-    return weights.length >= 2 ? Object.fromEntries(weights) : null;
+    // A selection missing from the squad (left out of the XI) would price at the maximum odds: suspend instead.
+    return weights.length >= 2 && weights.length === ids.size ? Object.fromEntries(weights) : null;
   },
 
   shouldClose(m, ctx) {

@@ -39,7 +39,7 @@ export async function ensureSquads(matchId: string): Promise<IMatch['squads']> {
     `squads:${matchId}`,
     15_000,
     async () => {
-      const provider = providerFor(match.source);
+      const provider = providerFor(match.source, match.providerRef.id);
       if (!provider) return match.squads;
       let squads: Squad[] = [];
       try {
@@ -55,12 +55,31 @@ export async function ensureSquads(matchId: string): Promise<IMatch['squads']> {
       const keys = new Set(match.teams.map((t) => t.key));
       const relevant = squads.filter((s) => keys.has(s.team.key));
       await upsertPlayers(relevant, match.source);
-      const stored = relevant.map((s) => ({ teamKey: s.team.key, players: s.players }));
+      const stored = relevant.map((s) => ({ teamKey: s.team.key, players: s.players, lineup: s.lineup === true }));
       await Match.updateOne({ _id: match._id }, { $set: { squads: stored, squadsSyncedAt: new Date() } });
       return stored;
     },
     () => match.squads,
   );
+}
+
+/**
+ * Swaps a match's squads for the playing XIs a live feed has just named (no extra provider call).
+ * Returns the match id when the stored squads changed, i.e. player markets need another look.
+ */
+export async function applyLineup(ref: { source: DataSource; providerId: string }, squads: readonly Squad[]): Promise<string | null> {
+  const match = await Match.findOne({ 'providerRef.provider': ref.source, 'providerRef.id': ref.providerId }).select('teams squads').lean();
+  if (!match) return null;
+  const keys = new Set(match.teams.map((t) => t.key));
+  const relevant = squads.filter((s) => s.lineup === true && keys.has(s.team.key));
+  if (relevant.length < 2) return null;
+  const ids = (list: ReadonlyArray<{ players: ReadonlyArray<{ playerId: string }> }>) =>
+    list.flatMap((s) => s.players.map((p) => p.playerId)).sort().join(',');
+  if (match.squads.every((s) => s.lineup === true) && ids(match.squads) === ids(relevant)) return null;
+  await upsertPlayers(relevant, ref.source);
+  const stored = relevant.map((s) => ({ teamKey: s.team.key, players: s.players, lineup: true }));
+  await Match.updateOne({ _id: match._id }, { $set: { squads: stored, squadsSyncedAt: new Date() } });
+  return match._id.toString();
 }
 
 async function seriesProviderId(match: Pick<IMatch, 'seriesId'>): Promise<string | null> {
@@ -112,7 +131,7 @@ export async function getPlayer(pid: string): Promise<PlayerView> {
   const stale = !player.statsSyncedAt || Date.now() - player.statsSyncedAt.getTime() > STATS_TTL_MS;
   if (!stale) return toPlayerView(player);
 
-  const provider = providerFor(player.source);
+  const provider = providerFor(player.source, pid);
   if (!provider) return toPlayerView(player);
   try {
     const profile = await provider.getPlayerStats(pid);

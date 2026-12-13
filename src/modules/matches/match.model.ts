@@ -56,6 +56,17 @@ export interface CurrentState {
   winProbabilityBps: number | null;
 }
 
+/**
+ * Penalty runs on the scorecard that the feed never put on a delivery, and the window they
+ * appeared in: when between `from` and `to` legal balls of the innings had been bowled.
+ */
+export interface PenaltyMark {
+  innings: number;
+  from: number;
+  to: number;
+  runs: number;
+}
+
 export interface IMatch {
   _id: Types.ObjectId;
   providerRef: { provider: DataSource; id: string };
@@ -77,8 +88,11 @@ export interface IMatch {
   result: MatchResult | null;
   capabilities: ProviderCapabilities;
   currentState: CurrentState | null;
-  squads: Array<{ teamKey: string; players: SquadPlayer[] }>;
+  /** `lineup`: the named playing XI (plus substitutes) rather than a season squad. */
+  squads: Array<{ teamKey: string; players: SquadPlayer[]; lineup?: boolean }>;
   squadsSyncedAt: Date | null;
+  /** Absent on matches last synced before these were tracked: their history is unknown. */
+  penaltyMarks?: PenaltyMark[];
   bettingEnabled: boolean;
   featured: boolean;
   stale: boolean;
@@ -114,6 +128,7 @@ const matchSchema = new Schema<IMatch>(
     currentState: { type: Schema.Types.Mixed, default: null },
     squads: { type: Schema.Types.Mixed, default: () => [] },
     squadsSyncedAt: { type: Date, default: null },
+    penaltyMarks: { type: Schema.Types.Mixed, default: undefined },
     bettingEnabled: { type: Boolean, default: true },
     featured: { type: Boolean, default: false },
     stale: { type: Boolean, default: false },

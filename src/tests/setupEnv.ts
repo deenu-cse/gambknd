@@ -12,3 +12,7 @@ process.env.REFRESH_REUSE_GRACE_SEC = '0';
 process.env.LOGIN_MAX_FAILURES = '5';
 process.env.GOOGLE_CLIENT_ID = '';
 process.env.SMTP_URL = '';
+// Never reach a real cricket API from tests, whatever keys the developer's .env holds.
+process.env.SPORTMONKS_API_TOKEN = '';
+process.env.CRICAPI_KEY = '';
+process.env.LIVE_DATA_PROVIDER = 'auto';

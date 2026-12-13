@@ -9,7 +9,7 @@ import type { IMatch } from '../matches/match.model.js';
  */
 export type Resolution = MarketResult;
 
-type MatchFacts = Pick<IMatch, 'status' | 'result' | 'toss' | 'innings' | 'scheduledOvers' | 'teams' | 'format'>;
+type MatchFacts = Pick<IMatch, 'status' | 'result' | 'toss' | 'innings' | 'scheduledOvers' | 'teams' | 'format' | 'penaltyMarks'>;
 type MarketFacts = Pick<IMarket, 'type' | 'params' | 'lineX10' | 'selections'>;
 
 const finished = (m: MatchFacts): boolean => FINISHED_STATUSES.includes(m.status);
@@ -60,13 +60,45 @@ function resolveInningsTotal(market: MarketFacts, m: MatchFacts): Resolution | n
   return finished(m) ? voidResult('innings not completed') : null;
 }
 
+/**
+ * Penalty runs the feed has only on the scorecard, with no delivery to place them on, split into
+ * those that surely fell within legal balls start+1..end of the innings and those that may have.
+ * A penalty between two deliveries counts with the one before it. Sync notes the window each
+ * appeared in; runs without a matching note could have come any time so far.
+ */
+function unplacedWithin(m: MatchFacts, inn: Innings | null, own: readonly BallEvent[], start: number, end: number): { sure: number; maybe: number } {
+  const unplaced = Math.max(0, (inn?.extras?.penalty ?? 0) - own.reduce((s, b) => s + b.extras.penalty, 0));
+  if (!inn || unplaced === 0) return { sure: 0, maybe: 0 };
+  const noted = (m.penaltyMarks ?? []).filter((x) => x.innings === inn.number);
+  const marks = noted.reduce((s, x) => s + x.runs, 0) === unplaced ? noted : [{ from: 0, to: inn.balls, runs: unplaced }];
+  let sure = 0;
+  let maybe = 0;
+  for (const x of marks) {
+    if ((start === 0 || x.from > start) && x.to <= end) sure += x.runs;
+    else if (!((start > 0 && x.to <= start) || x.from > end)) maybe += x.runs;
+  }
+  return { sure, maybe };
+}
+
+/**
+ * Over/under on runs off the deliveries plus penalty runs only the scorecard has. Settles when
+ * the ones that may fall inside can't change the result; otherwise waits, and voids at the end.
+ */
+function withPenalty(runs: number, p: { sure: number; maybe: number }, lineX10: number | null, ids: [string, string], ended: boolean, span: string): Resolution | null {
+  const result = overUnder(runs + p.sure, lineX10, ids);
+  if (p.maybe === 0 || !result) return result;
+  const withMaybe = overUnder(runs + p.sure + p.maybe, lineX10, ids);
+  if (withMaybe?.winningSelectionIds[0] === result.winningSelectionIds[0]) return result;
+  return ended ? voidResult(`penalty runs the feed could not place may fall inside the ${span}`) : null;
+}
+
 function resolveSession(market: MarketFacts, m: MatchFacts, balls: readonly BallEvent[]): Resolution | null {
   const n = market.params.innings ?? 1;
   const end = (market.params.overs ?? 0) * 6;
   const own = balls.filter((b) => b.innings === n);
-  const atEnd = own.find((b) => b.isLegal && b.scoreAfter.balls === end);
-  if (atEnd) return overUnder(atEnd.scoreAfter.runs, market.lineX10, ['yes', 'no']);
   const inn = inningsOf(m, n);
+  const atEnd = own.find((b) => b.isLegal && b.scoreAfter.balls === end);
+  if (atEnd) return withPenalty(atEnd.scoreAfter.runs, unplacedWithin(m, inn, own, 0, end), market.lineX10, ['yes', 'no'], finished(m) || inn?.isComplete === true, 'session');
   if (inn?.isComplete && completedNaturally(inn, m)) return overUnder(inn.runs, market.lineX10, ['yes', 'no']);
   if (inn && market.lineX10 !== null && inn.runs * 10 > market.lineX10) return overUnder(inn.runs, market.lineX10, ['yes', 'no']);
   return finished(m) || inn?.isComplete ? voidResult('session overs not completed') : null;
@@ -75,12 +107,14 @@ function resolveSession(market: MarketFacts, m: MatchFacts, balls: readonly Ball
 function resolveNextOver(market: MarketFacts, m: MatchFacts, balls: readonly BallEvent[]): Resolution | null {
   const n = market.params.innings ?? 1;
   const over = market.params.over ?? 0;
-  const inOver = balls.filter((b) => b.innings === n && b.over === over);
+  const own = balls.filter((b) => b.innings === n);
+  const inOver = own.filter((b) => b.over === over);
   const runs = inOver.reduce((s, b) => s + b.totalRuns, 0);
-  if (inOver.filter((b) => b.isLegal).length >= 6) return overUnder(runs, market.lineX10);
   const inn = inningsOf(m, n);
-  if (inn?.isComplete && completedNaturally(inn, m) && inOver.length > 0) return overUnder(runs, market.lineX10);
-  return finished(m) || inn?.isComplete ? voidResult('over not completed') : null;
+  const ended = finished(m) || inn?.isComplete === true;
+  const bowled = inOver.filter((b) => b.isLegal).length >= 6 || (inn?.isComplete && completedNaturally(inn, m) && inOver.length > 0);
+  if (!bowled) return ended ? voidResult('over not completed') : null;
+  return withPenalty(runs, unplacedWithin(m, inn, own, over * 6, over * 6 + 6), market.lineX10, ['over', 'under'], ended, 'over');
 }
 
 function resolveFallOfWicket(market: MarketFacts, m: MatchFacts): Resolution | null {

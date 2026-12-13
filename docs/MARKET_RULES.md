@@ -17,6 +17,7 @@ Plain-language rules for every market the engine creates. Settlement (Phase 6) i
   - An **admin suspension** (`ADMIN`) is sticky: only an admin can lift it.
 - **Bet delay**: in-play bets wait `betDelayMs` (default 4 s) before acceptance and are re-checked against the market then (Phase 5). Pre-match bets are accepted instantly.
 - **Match finished**: every remaining market closes. Abandoned / no result: see each market below.
+- **Penalty runs** count in session and over runs. The data feed sometimes shows penalty runs on the scorecard without putting them on any delivery. When that happens, the system notes the span of balls in which they appeared. A session or over market counts them if they surely fell inside its overs and ignores them if they surely fell outside. If they may have fallen inside and would change the result, the market waits. If it is still unsure when the innings ends, it is voided.
 
 ## Main
 | Market | Selections | Open | Closes | Settles | Void when |
@@ -29,7 +30,7 @@ Plain-language rules for every market the engine creates. Settlement (Phase 6) i
 |---|---|---|---|---|---|
 | Innings Total Runs | projected total at creation | innings 1 pre-match; innings 2 once innings 1 ends | innings end | final innings total. A completed chase counts its actual total. | the innings is reduced by rain before it is completed, or the match is abandoned |
 | Overs 1–N Runs (sessions: T20 6/10/15/20, T10 3/6, ODI 10–50) | expected runs to the end of over N | with the innings | when over N (the session's last) starts | Yes if runs at end of over N ≥ line + 0.5. If the innings is completed earlier (all out or chase won), its final total counts. | the session's overs are not bowled because of rain/reduction or abandonment |
-| Over K Runs (next over) | expected runs in that over | between overs | first delivery of that over | all runs in the over, including extras | the over is not completed and the innings did not end (rain) |
+| Over K Runs (next over) | expected runs in that over | between overs | first delivery of that over | all runs in the over, including extras and penalty runs | the over is not completed and the innings did not end (rain) |
 
 ## Wickets
 | Market | Opens | Closes | Settles on | Void when |

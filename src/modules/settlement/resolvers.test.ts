@@ -8,10 +8,10 @@ import { viewAt } from '../../providers/cricket/replay/state.js';
 import { synthesizeMatch } from '../../providers/cricket/replay/synthesizer.js';
 import type { BallEvent, ProviderMatch } from '../../providers/cricket/types.js';
 import type { IMarket } from '../markets/market.model.js';
-import type { IMatch } from '../matches/match.model.js';
+import type { IMatch, PenaltyMark } from '../matches/match.model.js';
 import { completedNaturally, resolveMarket } from './resolvers.js';
 
-type M = Pick<IMatch, 'status' | 'result' | 'toss' | 'innings' | 'scheduledOvers' | 'teams' | 'format'>;
+type M = Pick<IMatch, 'status' | 'result' | 'toss' | 'innings' | 'scheduledOvers' | 'teams' | 'format' | 'penaltyMarks'>;
 type Mk = Pick<IMarket, 'type' | 'params' | 'lineX10' | 'selections'>;
 
 const sel = (...ids: string[]) => ids.map((id) => ({ id, name: id, teamKey: null, playerId: null, odds: 200, probabilityBps: 0, status: 'ACTIVE' as const }));
@@ -90,6 +90,61 @@ describe('ball-level markets (replayed from real totals)', () => {
     const at36 = balls.find((b) => b.innings === 1 && b.isLegal && b.scoreAfter.balls === 36)!.scoreAfter.runs;
     expect(resolveMarket(mk('SESSION_RUNS', { innings: 1, overs: 6 }, at36 * 10 - 5, ['yes', 'no']), match, balls)).toMatchObject({ winningSelectionIds: ['yes'], settledValue: at36 });
     expect(resolveMarket(mk('SESSION_RUNS', { innings: 1, overs: 6 }, at36 * 10 + 5, ['yes', 'no']), match, balls)!.winningSelectionIds).toEqual(['no']);
+  });
+  it('session with penalty runs the feed only has on the scorecard: settles only when they cannot change the result', () => {
+    const at36 = balls.find((b) => b.innings === 1 && b.isLegal && b.scoreAfter.balls === 36)!.scoreAfter.runs;
+    // As in a real SA v BAN T20I: 6 penalty runs on the scorecard, none on any delivery.
+    const withPenalty = (status: M['status'], isComplete: boolean): M => ({
+      ...match,
+      status,
+      innings: match.innings.map((i) => (i.number === 1 ? { ...i, isComplete, runs: i.runs + 6, extras: { ...i.extras!, penalty: i.extras!.penalty + 6, total: i.extras!.total + 6 } } : i)),
+    });
+    const live = withPenalty('LIVE', false);
+    const session = (lineX10: number, m: M) => resolveMarket(mk('SESSION_RUNS', { innings: 1, overs: 6 }, lineX10, ['yes', 'no']), m, balls);
+    // Clear of the line either way: settles.
+    expect(session(at36 * 10 - 5, live)?.winningSelectionIds).toEqual(['yes']);
+    expect(session((at36 + 6) * 10 + 5, live)?.winningSelectionIds).toEqual(['no']);
+    // Within the 6 runs: waits while the innings goes on, voids once it is over.
+    expect(session((at36 + 3) * 10 + 5, live)).toBeNull();
+    expect(session((at36 + 3) * 10 + 5, withPenalty('COMPLETED', true))).toMatchObject({ isVoid: true });
+    // Unless the official score was taken right at the end of the 6th over: that one counts them.
+    const atSix: M = { ...live, innings: live.innings.map((i) => (i.number === 1 ? { ...i, balls: 36, runs: at36 + 6 } : i)) };
+    expect(session((at36 + 3) * 10 + 5, atSix)).toMatchObject({ winningSelectionIds: ['yes'], settledValue: at36 + 6 });
+  });
+  it('penalty runs with a noted window count where they surely fell, and hold back only the spans they may have fallen in', () => {
+    const at36 = balls.find((b) => b.innings === 1 && b.isLegal && b.scoreAfter.balls === 36)!.scoreAfter.runs;
+    const live = (penaltyMarks: PenaltyMark[]): M => ({
+      ...match,
+      status: 'LIVE',
+      penaltyMarks,
+      innings: match.innings.map((i) => (i.number === 1 ? { ...i, isComplete: false, runs: i.runs + 5, extras: { ...i.extras!, penalty: i.extras!.penalty + 5, total: i.extras!.total + 5 } } : i)),
+    });
+    const ended = (m: M): M => ({ ...m, status: 'COMPLETED', innings: m.innings.map((i) => ({ ...i, isComplete: true })) });
+    const runsIn = (k: number) => balls.filter((b) => b.innings === 1 && b.over === k).reduce((s, b) => s + b.totalRuns, 0);
+    const over = (k: number, lineX10: number, m: M) => resolveMarket(mk('NEXT_OVER_RUNS', { innings: 1, over: k }, lineX10), m, balls);
+    const session = (lineX10: number, m: M) => resolveMarket(mk('SESSION_RUNS', { innings: 1, overs: 6 }, lineX10, ['yes', 'no']), m, balls);
+
+    // Seen between legal balls 20 and 21: inside the 4th over (balls 19–24) and the 1–6 session; not in the 3rd or 5th over.
+    const seen = live([{ innings: 1, from: 20, to: 21, runs: 5 }]);
+    expect(over(3, (runsIn(3) + 2) * 10 + 5, seen)).toMatchObject({ winningSelectionIds: ['over'], settledValue: runsIn(3) + 5 });
+    expect(over(2, runsIn(2) * 10 + 5, seen)).toMatchObject({ winningSelectionIds: ['under'], settledValue: runsIn(2) });
+    expect(over(4, runsIn(4) * 10 + 5, seen)).toMatchObject({ winningSelectionIds: ['under'], settledValue: runsIn(4) });
+    expect(session((at36 + 2) * 10 + 5, seen)).toMatchObject({ winningSelectionIds: ['yes'], settledValue: at36 + 5 });
+
+    // Seen across the end of the 4th over (balls 23 to 26): either over may have them.
+    const across = live([{ innings: 1, from: 23, to: 26, runs: 5 }]);
+    expect(over(3, (runsIn(3) + 2) * 10 + 5, across)).toBeNull();
+    expect(over(4, (runsIn(4) + 2) * 10 + 5, across)).toBeNull();
+    // A line clear of them either way still settles; the unsure ones void once the innings is over.
+    expect(over(3, (runsIn(3) + 6) * 10 + 5, across)).toMatchObject({ winningSelectionIds: ['under'], settledValue: runsIn(3) });
+    expect(over(3, (runsIn(3) + 2) * 10 + 5, ended(across))).toMatchObject({ isVoid: true });
+    // Both overs are inside the 1–6 session, so it counts them.
+    expect(session((at36 + 2) * 10 + 5, across)).toMatchObject({ winningSelectionIds: ['yes'], settledValue: at36 + 5 });
+
+    // No note that adds up to the scorecard (no history): they could be anywhere so far.
+    const unknown = live([]);
+    expect(over(2, runsIn(2) * 10 + 5, unknown)).toBeNull();
+    expect(over(2, (runsIn(2) + 5) * 10 + 5, unknown)).toMatchObject({ winningSelectionIds: ['under'] });
   });
   it('session beyond an innings that ended naturally uses the final total', () => {
     const chase = match.innings[1]!; // Sweden W won in 5.5 overs

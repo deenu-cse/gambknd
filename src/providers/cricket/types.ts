@@ -127,6 +127,8 @@ export interface ProviderCapabilities {
   toss: boolean;
   squads: boolean;
   playerStats: boolean;
+  /** The feed names the playing XIs before the start; player markets wait for them. */
+  lineups?: boolean;
 }
 
 export interface ProviderMatch {
@@ -171,6 +173,8 @@ export interface SquadPlayer {
 export interface Squad {
   team: TeamRef;
   players: SquadPlayer[];
+  /** The named playing XI (plus substitutes) of one match, not a season squad. */
+  lineup?: boolean;
 }
 
 export const PLAYER_ROLES = ['BATTER', 'WK_BATTER', 'BOWLER', 'BAT_ALLROUNDER', 'BOWL_ALLROUNDER', 'UNKNOWN'] as const;

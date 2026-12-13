@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { activeFeedFilter } from '../../providers/cricket/index.js';
 import { publish } from '../../realtime/bus.js';
 import { AppError } from '../../utils/errors.js';
 import { recordAudit, type AuditActor } from '../audit/audit.service.js';
@@ -39,7 +40,7 @@ export async function getMarket(id: string): Promise<MarketView> {
 export async function listFeatured(limit: number): Promise<Array<{ match: MatchSummaryView; market: MarketView }>> {
   const { providerMode } = await getSettings();
   // Real fixtures don't update in replay mode, so bets on them could never settle.
-  const source = providerMode === 'replay' ? { source: 'replay' } : {};
+  const source = providerMode === 'replay' ? { source: 'replay' } : activeFeedFilter();
   const matches = await Match.find({ bettingEnabled: true, status: { $in: ['LIVE', 'INNINGS_BREAK', 'TOSS', 'UPCOMING'] }, ...source })
     .sort({ featured: -1, status: 1, startTime: 1 })
     .limit(limit * 2)

@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import { perOver } from '../../providers/cricket/derive.js';
+import { activeFeedFilter } from '../../providers/cricket/index.js';
 import type { BallEvent } from '../../providers/cricket/types.js';
 import { AppError } from '../../utils/errors.js';
 import { Series, Team } from './catalog.models.js';
@@ -21,7 +22,7 @@ const BUCKET_SORT: Record<MatchBucket, Record<string, 1 | -1>> = {
 };
 
 export async function listMatches(q: { bucket: MatchBucket; limit: number; source?: 'live' | 'replay'; seriesId?: string; teamKey?: string }): Promise<MatchSummaryView[]> {
-  const filter: Record<string, unknown> = { ...BUCKET_FILTER[q.bucket] };
+  const filter: Record<string, unknown> = { ...BUCKET_FILTER[q.bucket], ...(q.source === 'replay' ? {} : activeFeedFilter()) };
   if (q.source) filter.source = q.source;
   if (q.seriesId) filter.seriesId = new Types.ObjectId(q.seriesId);
   if (q.teamKey) filter['teams.key'] = q.teamKey;

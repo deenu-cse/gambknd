@@ -1,5 +1,5 @@
 import { withTransaction } from '../../config/db.js';
-import { env } from '../../config/env.js';
+import { liveConfigured } from '../../providers/cricket/index.js';
 import { AppError } from '../../utils/errors.js';
 import { recordAudit, type AuditActor } from '../audit/audit.service.js';
 import { getSettings, invalidateSettingsCache, updateSettings, type PlatformSettings, type SettingsPatch } from '../settings/settings.service.js';
@@ -18,7 +18,7 @@ export async function patchSettings(actor: AuditActor & { id: string }, body: Se
   const min = patch.globalMinStake ?? current.globalMinStake;
   const max = patch.globalMaxStake ?? current.globalMaxStake;
   if (min > max) throw new AppError('VALIDATION_ERROR', 'Minimum stake cannot exceed the maximum stake', [{ path: 'globalMinStake', message: 'must not exceed the maximum stake' }]);
-  if (patch.providerMode === 'live' && !env.CRICAPI_KEY) throw new AppError('INVALID_STATE', 'Live mode needs CRICAPI_KEY on the server');
+  if (patch.providerMode === 'live' && !liveConfigured()) throw new AppError('INVALID_STATE', 'Live mode needs SPORTMONKS_API_TOKEN or CRICAPI_KEY on the server');
 
   const after = await withTransaction(async (session) => {
     const result = await updateSettings(patch, actor.id, session);

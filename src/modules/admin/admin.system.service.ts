@@ -1,8 +1,8 @@
 import mongoose from 'mongoose';
-import { env } from '../../config/env.js';
 import { getRedis } from '../../config/redis.js';
 import { readErrorRate } from '../../middleware/requestMetrics.js';
-import { getHitBudget, getLiveClientStatus } from '../../providers/cricket/index.js';
+import { getHitBudget, getLiveClientStatus, liveConfigured, liveProviderName } from '../../providers/cricket/index.js';
+import { readSportmonksUsage } from '../../providers/cricket/live/sportmonks.client.js';
 import { IN_PROGRESS_STATUSES } from '../../providers/cricket/types.js';
 import { getIo } from '../../realtime/socket.js';
 import { pollerStatus } from '../../workers/poller.js';
@@ -12,18 +12,22 @@ import { getSettings } from '../settings/settings.service.js';
 import { listReconciliationRuns } from '../wallet/reconciliation.service.js';
 
 export async function getProviderHealth() {
-  const [settings, budget, poller, staleCount, liveCount] = await Promise.all([
+  const liveProvider = liveProviderName();
+  const [settings, budget, sportmonks, poller, staleCount, liveCount] = await Promise.all([
     getSettings(),
     getHitBudget().usage(),
+    liveProvider === 'sportmonks' ? readSportmonksUsage(getRedis()) : Promise.resolve(null),
     pollerStatus(),
     Match.countDocuments({ stale: true }),
     Match.countDocuments({ status: { $in: IN_PROGRESS_STATUSES } }),
   ]);
   return {
     providerMode: settings.providerMode,
-    liveConfigured: Boolean(env.CRICAPI_KEY),
+    liveConfigured: liveConfigured(),
+    liveProvider,
     budget,
-    circuit: getLiveClientStatus(),
+    sportmonks,
+    circuit: sportmonks?.circuit ?? getLiveClientStatus(),
     poller,
     matches: { inProgress: liveCount, stale: staleCount },
   };
