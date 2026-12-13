@@ -4,8 +4,8 @@ export const TOKEN_REQUEST_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCE
 export type TokenRequestStatus = (typeof TOKEN_REQUEST_STATUSES)[number];
 
 /**
- * A player asking the team for more play tokens. Tokens are free: approving one credits the
- * wallet through the ledger (ADMIN_CREDIT), the same as a manual credit, and nothing is paid.
+ * A player asking for play tokens after paying by QR. The payment screenshot is stored separately
+ * from list responses and is checked by an admin before the wallet is credited.
  */
 export interface ITokenRequest {
   _id: Types.ObjectId;
@@ -19,6 +19,9 @@ export interface ITokenRequest {
   /** Shown to the player: why it was rejected, or the team's note on an approval. */
   reason: string | null;
   txnId: string | null;
+  paymentProof: Buffer | null;
+  paymentProofMimeType: string | null;
+  paymentProofUploadedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -33,6 +36,9 @@ const schema = new Schema<ITokenRequest>(
     decidedAt: { type: Date, default: null },
     reason: { type: String, default: null, maxlength: 500 },
     txnId: { type: String, default: null },
+    paymentProof: { type: Schema.Types.Buffer, default: null, select: false },
+    paymentProofMimeType: { type: String, default: null },
+    paymentProofUploadedAt: { type: Date, default: null },
   },
   { timestamps: true, collection: 'token_requests' },
 );

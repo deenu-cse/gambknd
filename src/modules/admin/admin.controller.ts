@@ -2,13 +2,13 @@ import type { Request, Response } from 'express';
 import { authOf } from '../../middleware/auth.js';
 import { parseOrThrow } from '../../middleware/validate.js';
 import { sendCreated, sendOk } from '../../utils/http.js';
-import { getSettings } from '../settings/settings.service.js';
+import { getPaymentQrImage, getSettings } from '../settings/settings.service.js';
 import { adminGetMatch, adminListMatches } from './admin.matches.service.js';
 import { getCharts, getOverview } from './admin.overview.service.js';
 import { getRisk } from './admin.risk.service.js';
-import { adminMatchesQuery, adminUsersQuery, auditQuery, chartsQuery, ledgerQuery, riskQuery, type AdminCreateUserBody, type SettingsPatchBody } from './admin.schema.js';
+import { adminMatchesQuery, adminUsersQuery, auditQuery, chartsQuery, ledgerQuery, riskQuery, type AdminCreateUserBody, type PaymentQrPatchBody, type SettingsPatchBody } from './admin.schema.js';
 import { auditFacets, searchAudit, searchLedger } from './admin.search.service.js';
-import { patchSettings } from './admin.settings.service.js';
+import { patchPaymentQr, patchSettings } from './admin.settings.service.js';
 import { getSystemHealth } from './admin.system.service.js';
 import * as users from './admin.users.service.js';
 
@@ -101,6 +101,14 @@ export async function settings(_req: Request, res: Response): Promise<void> {
 
 export async function updateSettings(req: Request, res: Response): Promise<void> {
   sendOk(res, await patchSettings(actor(req), req.body as SettingsPatchBody));
+}
+
+export async function updatePaymentQr(req: Request, res: Response): Promise<void> {
+  sendOk(res, await patchPaymentQr(actor(req), req.body as PaymentQrPatchBody));
+}
+
+export async function paymentQr(_req: Request, res: Response): Promise<void> {
+  sendOk(res, await getPaymentQrImage());
 }
 
 export async function systemHealth(_req: Request, res: Response): Promise<void> {

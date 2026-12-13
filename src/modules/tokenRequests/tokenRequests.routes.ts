@@ -9,6 +9,7 @@ import { createTokenRequestSchema } from './tokenRequests.schema.js';
 export function createTokenRequestsRouter(): Router {
   const r = Router();
   r.use(requireAuth('user'));
+  r.get('/payment-qr', c.paymentQr);
   r.get('/', c.listMine);
   r.post('/', createLimiter({ name: 'token-requests', windowMs: 60_000, limit: 5, key: userKey }), validateBody(createTokenRequestSchema), c.create);
   r.post('/:id/cancel', c.cancelMine);

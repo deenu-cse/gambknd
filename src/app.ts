@@ -67,7 +67,14 @@ export function createApp(): Express {
       maxAge: 600,
     }),
   );
-  app.use(express.json({ limit: '100kb' }));
+  const normalJsonParser = express.json({ limit: '100kb' });
+  const imageUploadJsonParser = express.json({ limit: '3mb' });
+  app.use((req, res, next) => {
+    const path = req.path;
+    const isImageUpload = (req.method === 'POST' && path === '/api/token-requests')
+      || (req.method === 'PATCH' && path === '/api/admin/settings/payment-qr');
+    (isImageUpload ? imageUploadJsonParser : normalJsonParser)(req, res, next);
+  });
   app.use(cookieParser());
   app.use(sanitizeInput);
 

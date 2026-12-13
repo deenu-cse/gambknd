@@ -2,9 +2,10 @@ import { Types } from 'mongoose';
 import { withTransaction } from '../../config/db.js';
 import { publish } from '../../realtime/bus.js';
 import { AppError } from '../../utils/errors.js';
+import { decodeImageDataUrl } from '../../utils/imageData.js';
 import { recordAudit, type AuditActor } from '../audit/audit.service.js';
 import { notify, tokens } from '../notifications/notifications.service.js';
-import { getSettings } from '../settings/settings.service.js';
+import { getPaymentQrImage, getSettings } from '../settings/settings.service.js';
 import { playBlock } from '../users/responsiblePlay.js';
 import { User } from '../users/user.model.js';
 import { availableAccount } from '../wallet/accounts.js';
@@ -21,6 +22,7 @@ export interface TokenRequestView {
   reason: string | null;
   createdAt: Date;
   decidedAt: Date | null;
+  hasPaymentProof: boolean;
 }
 
 export interface AdminTokenRequestView extends TokenRequestView {
@@ -31,13 +33,15 @@ export interface AdminTokenRequestView extends TokenRequestView {
   decidedBy: { id: string; name: string } | null;
 }
 
-export function toTokenRequestView(r: ITokenRequest): TokenRequestView {
-  return { id: r._id.toString(), amount: r.amount, note: r.note, status: r.status, reason: r.reason, createdAt: r.createdAt, decidedAt: r.decidedAt };
+type TokenRequestRow = Omit<ITokenRequest, 'paymentProof'>;
+
+export function toTokenRequestView(r: Pick<ITokenRequest, '_id' | 'amount' | 'note' | 'status' | 'reason' | 'createdAt' | 'decidedAt' | 'paymentProofUploadedAt'>): TokenRequestView {
+  return { id: r._id.toString(), amount: r.amount, note: r.note, status: r.status, reason: r.reason, createdAt: r.createdAt, decidedAt: r.decidedAt, hasPaymentProof: Boolean(r.paymentProofUploadedAt) };
 }
 
 const PENDING_EXISTS = 'You already have a request waiting. Wait for the team to answer it, or cancel it first.';
 
-async function toAdminViews(rows: ITokenRequest[]): Promise<AdminTokenRequestView[]> {
+async function toAdminViews(rows: TokenRequestRow[]): Promise<AdminTokenRequestView[]> {
   const userIds = [...new Set(rows.flatMap((r) => [r.userId.toString(), ...(r.decidedBy ? [r.decidedBy.toString()] : [])]))].map((id) => new Types.ObjectId(id));
   const [users, wallets] = await Promise.all([
     User.find({ _id: { $in: userIds } }).select('name email').lean(),
@@ -59,11 +63,11 @@ async function toAdminViews(rows: ITokenRequest[]): Promise<AdminTokenRequestVie
   });
 }
 
-async function adminView(r: ITokenRequest): Promise<AdminTokenRequestView> {
+async function adminView(r: TokenRequestRow): Promise<AdminTokenRequestView> {
   return (await toAdminViews([r]))[0]!;
 }
 
-const announce = (event: 'created' | 'approved' | 'rejected' | 'cancelled', r: ITokenRequest) =>
+const announce = (event: 'created' | 'approved' | 'rejected' | 'cancelled', r: TokenRequestRow) =>
   publish('admin.token_request', { event, id: r._id.toString(), userId: r.userId.toString() });
 
 /** A player asks for more play tokens. One open request at a time; blocked while betting is blocked. */
@@ -74,9 +78,18 @@ export async function createTokenRequest(userId: string, input: CreateTokenReque
   if (block) throw new AppError(block.code, 'Token requests are paused on this account', { until: block.until });
   const uid = new Types.ObjectId(userId);
   if (await TokenRequest.exists({ userId: uid, status: 'PENDING' })) throw new AppError('CONFLICT', PENDING_EXISTS);
+  const proof = decodeImageDataUrl(input.paymentProof);
+  if (!proof) throw new AppError('VALIDATION_ERROR', 'Upload a valid payment screenshot');
   let doc: ITokenRequest;
   try {
-    doc = (await TokenRequest.create({ userId: uid, amount: input.amount, note: input.note })).toObject();
+    doc = (await TokenRequest.create({
+      userId: uid,
+      amount: input.amount,
+      note: input.note,
+      paymentProof: proof.buffer,
+      paymentProofMimeType: proof.mimeType,
+      paymentProofUploadedAt: new Date(),
+    })).toObject();
   } catch (err) {
     if ((err as { code?: number }).code === 11000) throw new AppError('CONFLICT', PENDING_EXISTS);
     throw err;
@@ -86,11 +99,22 @@ export async function createTokenRequest(userId: string, input: CreateTokenReque
 }
 
 export async function listMyTokenRequests(userId: string, limit = 10): Promise<TokenRequestView[]> {
-  const rows = await TokenRequest.find({ userId: new Types.ObjectId(userId) }).sort({ _id: -1 }).limit(limit).lean();
+  const rows = await TokenRequest.find({ userId: new Types.ObjectId(userId) }).select('-paymentProof').sort({ _id: -1 }).limit(limit).lean();
   return rows.map(toTokenRequestView);
 }
 
-async function loadPending(id: string): Promise<ITokenRequest> {
+export async function getPaymentQr(): Promise<{ imageDataUrl: string | null }> {
+  return getPaymentQrImage();
+}
+
+export async function getTokenRequestPaymentProof(id: string): Promise<{ imageDataUrl: string }> {
+  if (!Types.ObjectId.isValid(id)) throw AppError.notFound('Token request');
+  const request = await TokenRequest.findById(id).select('+paymentProof');
+  if (!request?.paymentProof || !request.paymentProofMimeType) throw AppError.notFound('Payment screenshot');
+  return { imageDataUrl: `data:${request.paymentProofMimeType};base64,${request.paymentProof.toString('base64')}` };
+}
+
+async function loadPending(id: string): Promise<TokenRequestRow> {
   if (!Types.ObjectId.isValid(id)) throw AppError.notFound('Token request');
   const r = await TokenRequest.findById(id).lean();
   if (!r) throw AppError.notFound('Token request');
@@ -114,7 +138,7 @@ export async function adminListTokenRequests(q: AdminTokenRequestsQuery): Promis
   if (q.cursor) filter._id = { $lt: new Types.ObjectId(q.cursor) };
   // Pending requests are worked oldest first, so nobody waits behind newer ones.
   const oldestFirst = q.status === 'PENDING' && !q.cursor;
-  const rows = await TokenRequest.find(filter).sort({ _id: oldestFirst ? 1 : -1 }).limit(q.limit + 1).lean();
+  const rows = await TokenRequest.find(filter).select('-paymentProof').sort({ _id: oldestFirst ? 1 : -1 }).limit(q.limit + 1).lean();
   const page = rows.slice(0, q.limit);
   return { items: await toAdminViews(page), nextCursor: !oldestFirst && rows.length > q.limit ? (page.at(-1)?._id.toString() ?? null) : null };
 }
@@ -126,6 +150,7 @@ export function countPendingTokenRequests(): Promise<number> {
 /** Credits the requested tokens through the ledger and closes the request, in one transaction. */
 export async function approveTokenRequest(actor: AuditActor & { id: string }, id: string, note?: string): Promise<AdminTokenRequestView> {
   const r = await loadPending(id);
+  if (!r.paymentProofUploadedAt) throw new AppError('INVALID_STATE', 'A payment screenshot is required before approving this request');
   const userId = r.userId.toString();
   if (actor.id === userId) throw new AppError('SELF_ACTION_FORBIDDEN', 'You cannot approve your own request');
   const { adminMaxAdjustment } = await getSettings();

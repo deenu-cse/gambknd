@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { z } from 'zod';
 import { TOKEN_REQUEST_STATUSES } from './tokenRequest.model.js';
+import { imageDataUrlSchema } from '../../utils/imageData.js';
 
 /** Minor units: 10 to 100,000 tokens per request. */
 export const TOKEN_REQUEST_MIN = 10_00;
@@ -17,6 +18,7 @@ export const createTokenRequestSchema = z
       .max(TOKEN_REQUEST_MAX, 'Ask for at most 100,000 tokens')
       .refine((v) => v % 100 === 0, 'Ask for whole tokens'),
     note: z.string().trim().max(300).default(''),
+    paymentProof: imageDataUrlSchema,
   })
   .strict();
 

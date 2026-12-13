@@ -6,6 +6,7 @@ import { PROVIDER_MODES } from '../settings/settings.model.js';
 import { USER_ROLES, USER_STATUSES } from '../users/user.model.js';
 import { LEDGER_TYPES } from '../wallet/accounts.js';
 import { emailSchema, passwordSchema } from '../auth/password.js';
+import { imageDataUrlSchema } from '../../utils/imageData.js';
 
 const objectId = z.string().refine((v) => Types.ObjectId.isValid(v), 'invalid id');
 const page = { cursor: objectId.optional(), limit: z.coerce.number().int().min(1).max(100).default(25) };
@@ -103,9 +104,12 @@ export const settingsPatchSchema = z
   })
   .strict();
 
+export const paymentQrPatchSchema = z.object({ imageDataUrl: imageDataUrlSchema.nullable(), reason }).strict();
+
 export type AdminUsersQuery = z.infer<typeof adminUsersQuery>;
 export type AdminMatchesQuery = z.infer<typeof adminMatchesQuery>;
 export type LedgerQuery = z.infer<typeof ledgerQuery>;
 export type AuditQuery = z.infer<typeof auditQuery>;
 export type SettingsPatchBody = z.infer<typeof settingsPatchSchema>;
+export type PaymentQrPatchBody = z.infer<typeof paymentQrPatchSchema>;
 export type AdminCreateUserBody = z.infer<typeof adminCreateUserSchema>;

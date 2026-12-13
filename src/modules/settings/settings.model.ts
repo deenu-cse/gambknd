@@ -33,6 +33,8 @@ export interface ISettings {
   maintenance: { enabled: boolean; message: string };
   /** WhatsApp number players can message for help: digits with country code, or '' for none. */
   supportWhatsapp: string;
+  paymentQrImage: string | null;
+  paymentQrConfigured: boolean;
   providerMode: ProviderMode;
   version: number;
   updatedBy: string | null;
@@ -78,6 +80,8 @@ export const DEFAULT_SETTINGS: Omit<ISettings, '_id' | 'updatedAt' | 'updatedBy'
   shadingMaxBoostBps: 1_500,
   maintenance: { enabled: false, message: '' },
   supportWhatsapp: '',
+  paymentQrImage: null,
+  paymentQrConfigured: false,
   providerMode: 'replay',
 };
 
@@ -105,6 +109,8 @@ const settingsSchema = new Schema<ISettings>(
       message: { type: String, default: '', maxlength: 500 },
     },
     supportWhatsapp: { type: String, default: '', match: /^(\d{8,15})?$/ },
+    paymentQrImage: { type: String, default: null, maxlength: 2_800_000 },
+    paymentQrConfigured: { type: Boolean, default: false },
     providerMode: { type: String, enum: PROVIDER_MODES, required: true },
     version: { type: Number, default: 0 },
     updatedBy: { type: String, default: null },

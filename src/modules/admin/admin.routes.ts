@@ -4,7 +4,7 @@ import { createLimiter, userKey } from '../../middleware/rateLimit.js';
 import { validateBody } from '../../middleware/validate.js';
 import { adminAdjustmentSchema } from '../wallet/wallet.schema.js';
 import * as admin from './admin.controller.js';
-import { adminCreateUserSchema, adminReasonSchema, settingsPatchSchema } from './admin.schema.js';
+import { adminCreateUserSchema, adminReasonSchema, paymentQrPatchSchema, settingsPatchSchema } from './admin.schema.js';
 import * as wallet from './admin.wallet.controller.js';
 import * as matches from './admin.matches.controller.js';
 import * as markets from '../markets/markets.controller.js';
@@ -30,6 +30,8 @@ export function createAdminRouter(): Router {
   r.get('/audit', admin.audit);
   r.get('/audit/filters', admin.auditFilters);
   r.get('/settings', admin.settings);
+  r.get('/settings/payment-qr', admin.paymentQr);
+  r.patch('/settings/payment-qr', createLimiter({ name: 'admin:payment-qr', windowMs: 60_000, limit: 5, key: userKey }), validateBody(paymentQrPatchSchema), admin.updatePaymentQr);
   r.patch('/settings', validateBody(settingsPatchSchema), admin.updateSettings);
   r.get('/system/health', admin.systemHealth);
 
@@ -48,6 +50,7 @@ export function createAdminRouter(): Router {
   r.post('/users/:id/debit', moneyLimiter, validateBody(adminAdjustmentSchema), wallet.postDebit);
 
   r.get('/token-requests', tokenRequests.adminList);
+  r.get('/token-requests/:id/payment-proof', tokenRequests.adminPaymentProof);
   r.post('/token-requests/:id/approve', moneyLimiter, validateBody(approveTokenRequestSchema), tokenRequests.approve);
   r.post('/token-requests/:id/reject', validateBody(rejectTokenRequestSchema), tokenRequests.reject);
 

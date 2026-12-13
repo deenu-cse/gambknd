@@ -8,6 +8,8 @@ import {
   approveTokenRequest,
   cancelMyTokenRequest,
   createTokenRequest,
+  getPaymentQr,
+  getTokenRequestPaymentProof,
   listMyTokenRequests,
   rejectTokenRequest,
 } from './tokenRequests.service.js';
@@ -25,6 +27,10 @@ export async function listMine(req: Request, res: Response): Promise<void> {
   sendOk(res, await listMyTokenRequests(authOf(req).userId));
 }
 
+export async function paymentQr(_req: Request, res: Response): Promise<void> {
+  sendOk(res, await getPaymentQr());
+}
+
 export async function cancelMine(req: Request, res: Response): Promise<void> {
   sendOk(res, await cancelMyTokenRequest(authOf(req).userId, String(req.params.id)));
 }
@@ -33,6 +39,10 @@ export async function adminList(req: Request, res: Response): Promise<void> {
   const q = parseOrThrow(adminTokenRequestsQuery, req.query);
   const page = await adminListTokenRequests(q);
   sendOk(res, page.items, { nextCursor: page.nextCursor, pageSize: q.limit });
+}
+
+export async function adminPaymentProof(req: Request, res: Response): Promise<void> {
+  sendOk(res, await getTokenRequestPaymentProof(String(req.params.id)));
 }
 
 export async function approve(req: Request, res: Response): Promise<void> {

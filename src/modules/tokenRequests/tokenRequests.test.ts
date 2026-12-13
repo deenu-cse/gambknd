@@ -9,6 +9,8 @@ import { User } from '../users/user.model.js';
 import { LedgerEntry } from '../wallet/ledger.model.js';
 
 const { app } = useTestApp();
+const paymentProof = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADUlEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
+const requestBody = (amount: number, note = '') => ({ amount, note, paymentProof });
 
 async function adminAgent() {
   const staff = await createStaff('admin');
@@ -25,7 +27,7 @@ describe('token requests', () => {
     const admin = await adminAgent();
     const before = await available(agent);
 
-    const created = (await agent.post('/api/token-requests').send({ amount: 500_00, note: 'Ran out after the final' }).expect(201)).body.data;
+    const created = (await agent.post('/api/token-requests').send(requestBody(500_00, 'Ran out after the final')).expect(201)).body.data;
     expect(created).toMatchObject({ amount: 500_00, status: 'PENDING', note: 'Ran out after the final' });
 
     const queue = (await admin.agent.get('/api/admin/token-requests?status=PENDING').expect(200)).body.data;
@@ -52,7 +54,7 @@ describe('token requests', () => {
     const { agent, userId } = await registerAgent(app());
     const admin = await adminAgent();
     const before = await available(agent);
-    const { id } = (await agent.post('/api/token-requests').send({ amount: 1_000_00 }).expect(201)).body.data;
+    const { id } = (await agent.post('/api/token-requests').send(requestBody(1_000_00)).expect(201)).body.data;
 
     await admin.agent.post(`/api/admin/token-requests/${id}/reject`).send({ reason: 'no' }).expect(400);
     await admin.agent.post(`/api/admin/token-requests/${id}/reject`).send({ reason: 'You still have plenty of tokens' }).expect(200);
@@ -66,25 +68,25 @@ describe('token requests', () => {
 
   it('allows one open request at a time, which the player can cancel', async () => {
     const { agent } = await registerAgent(app());
-    const { id } = (await agent.post('/api/token-requests').send({ amount: 100_00 }).expect(201)).body.data;
-    const second = await agent.post('/api/token-requests').send({ amount: 200_00 }).expect(409);
+    const { id } = (await agent.post('/api/token-requests').send(requestBody(100_00)).expect(201)).body.data;
+    const second = await agent.post('/api/token-requests').send(requestBody(200_00)).expect(409);
     expect(second.body.error.code).toBe('CONFLICT');
 
     await agent.post(`/api/token-requests/${id}/cancel`).set('X-Requested-With', 'fetch').expect(200);
-    await agent.post('/api/token-requests').send({ amount: 200_00 }).expect(201);
+    await agent.post('/api/token-requests').send(requestBody(200_00)).expect(201);
   });
 
   it('takes whole tokens inside the limits only', async () => {
     const { agent } = await registerAgent(app());
-    await agent.post('/api/token-requests').send({ amount: 5_00 }).expect(400);
-    await agent.post('/api/token-requests').send({ amount: 100_50 }).expect(400);
-    await agent.post('/api/token-requests').send({ amount: 200_000_00 }).expect(400);
+    await agent.post('/api/token-requests').send(requestBody(5_00)).expect(400);
+    await agent.post('/api/token-requests').send(requestBody(100_50)).expect(400);
+    await agent.post('/api/token-requests').send(requestBody(200_000_00)).expect(400);
   });
 
   it("can't be seen or answered by another player", async () => {
     const owner = await registerAgent(app());
     const other = await registerAgent(app());
-    const { id } = (await owner.agent.post('/api/token-requests').send({ amount: 100_00 }).expect(201)).body.data;
+    const { id } = (await owner.agent.post('/api/token-requests').send(requestBody(100_00)).expect(201)).body.data;
     await other.agent.post(`/api/token-requests/${id}/cancel`).set('X-Requested-With', 'fetch').expect(404);
     expect([401, 403]).toContain((await other.agent.post(`/api/admin/token-requests/${id}/approve`).send({})).status);
     expect((await other.agent.get('/api/token-requests').expect(200)).body.data).toEqual([]);
@@ -93,7 +95,7 @@ describe('token requests', () => {
   it('is paused during a cool-off', async () => {
     const { agent, userId } = await registerAgent(app());
     await User.updateOne({ _id: userId }, { $set: { 'responsiblePlay.cooldownUntil': new Date(Date.now() + 3600_000) } });
-    const res = await agent.post('/api/token-requests').send({ amount: 100_00 }).expect(403);
+    const res = await agent.post('/api/token-requests').send(requestBody(100_00)).expect(403);
     expect(res.body.error.code).toBe('ACCOUNT_IN_COOLDOWN');
   });
 });

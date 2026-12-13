@@ -2,7 +2,7 @@ import type { ClientSession } from 'mongoose';
 import { env } from '../../config/env.js';
 import { DEFAULT_SETTINGS, Settings, type ISettings } from './settings.model.js';
 
-export type PlatformSettings = Omit<ISettings, '_id' | 'defaultMarginsBps'> & { defaultMarginsBps: Record<string, number> };
+export type PlatformSettings = Omit<ISettings, '_id' | 'defaultMarginsBps' | 'paymentQrImage'> & { defaultMarginsBps: Record<string, number> };
 
 const CACHE_TTL_MS = 5_000;
 let cache: { value: PlatformSettings; at: number } | undefined;
@@ -31,6 +31,7 @@ function toPlain(doc: ISettings & { defaultMarginsBps: unknown }): PlatformSetti
     shadingMaxBoostBps: doc.shadingMaxBoostBps ?? DEFAULT_SETTINGS.shadingMaxBoostBps,
     maintenance: { enabled: doc.maintenance.enabled, message: doc.maintenance.message },
     supportWhatsapp: doc.supportWhatsapp ?? '',
+    paymentQrConfigured: Boolean(doc.paymentQrConfigured ?? doc.paymentQrImage),
     providerMode: doc.providerMode,
     version: doc.version,
     updatedBy: doc.updatedBy,
@@ -63,18 +64,18 @@ export async function enableNewMarketTypes(): Promise<string[]> {
 
 export async function getSettings(session?: ClientSession): Promise<PlatformSettings> {
   if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.value;
-  let doc = await Settings.findById('global', null, session ? { session } : {}).lean();
+  let doc = await Settings.findById('global', null, session ? { session } : {}).select('-paymentQrImage').lean();
   if (!doc) {
     try {
       doc = await Settings.findOneAndUpdate(
         { _id: 'global' },
         { $setOnInsert: { ...DEFAULT_SETTINGS, providerMode: env.CRICKET_PROVIDER, version: 0, updatedBy: null } },
         { upsert: true, new: true, lean: true },
-      );
+      ).select('-paymentQrImage');
     } catch (err) {
       // Two processes creating the singleton at once: the loser hits a duplicate _id and re-reads.
       if ((err as { code?: number }).code !== 11000) throw err;
-      doc = await Settings.findById('global').lean();
+      doc = await Settings.findById('global').select('-paymentQrImage').lean();
     }
   }
   if (!doc) throw new Error('settings singleton missing');
@@ -83,7 +84,14 @@ export async function getSettings(session?: ClientSession): Promise<PlatformSett
   return value;
 }
 
-export type SettingsPatch = Partial<Omit<PlatformSettings, 'version' | 'updatedBy' | 'updatedAt'>>;
+/** Reads the larger QR image only for the settings screen or token request flow. */
+export async function getPaymentQrImage(): Promise<{ imageDataUrl: string | null }> {
+  await getSettings();
+  const doc = await Settings.findById('global').select('paymentQrImage').lean();
+  return { imageDataUrl: doc?.paymentQrImage ?? null };
+}
+
+export type SettingsPatch = Partial<Omit<PlatformSettings, 'version' | 'updatedBy' | 'updatedAt' | 'paymentQrConfigured'>>;
 
 export async function updateSettings(patch: SettingsPatch, actorId: string, session?: ClientSession): Promise<{ before: PlatformSettings; after: PlatformSettings }> {
   const before = await getSettings(session);
@@ -95,7 +103,7 @@ export async function updateSettings(patch: SettingsPatch, actorId: string, sess
       set[key] = value;
     }
   }
-  const doc = await Settings.findOneAndUpdate({ _id: 'global' }, { $set: set, $inc: { version: 1 } }, { new: true, lean: true, ...(session ? { session } : {}) });
+  const doc = await Settings.findOneAndUpdate({ _id: 'global' }, { $set: set, $inc: { version: 1 } }, { new: true, lean: true, ...(session ? { session } : {}) }).select('-paymentQrImage');
   cache = undefined;
   return { before, after: toPlain(doc as ISettings) };
 }
