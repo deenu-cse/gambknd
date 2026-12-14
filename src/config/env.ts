@@ -9,6 +9,9 @@ const csv = z
   .string()
   .transform((v) => v.split(',').map((s) => s.trim()).filter(Boolean));
 
+/** An unset or empty variable is absent, so `KEY=` in .env behaves like a missing key. */
+const optional = <T extends z.ZodTypeAny>(schema: T) => z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(5000),
@@ -64,6 +67,27 @@ const envSchema = z.object({
   FIXTURE_SYNC_MS: z.coerce.number().int().min(60_000).default(6 * 3600 * 1000),
   // 20s per ball: long enough that 4s in-play bet delays aren't overtaken by the next delivery.
   REPLAY_BALL_INTERVAL_MS: z.coerce.number().int().min(250).default(20_000),
+
+  // ── WhatsApp through Twilio (docs/WHATSAPP.md) ──
+  // off: no WhatsApp. sandbox: Twilio's shared test number; only people who sent the join code
+  // get messages. live: your own WhatsApp sender with Content templates approved by WhatsApp.
+  WHATSAPP_MODE: z.enum(['off', 'sandbox', 'live']).default('off'),
+  TWILIO_ACCOUNT_SID: optional(z.string().regex(/^AC[0-9a-fA-F]{32}$/, 'must be the AC… account SID')),
+  TWILIO_AUTH_TOKEN: optional(z.string().min(16)),
+  // Optional API key pair for REST calls. Webhook signatures are always checked with the auth token.
+  TWILIO_API_KEY_SID: optional(z.string().regex(/^SK[0-9a-fA-F]{32}$/, 'must be an SK… API key SID')),
+  TWILIO_API_KEY_SECRET: optional(z.string().min(16)),
+  // The WhatsApp number messages come from, E.164. Defaults to Twilio's shared sandbox number.
+  TWILIO_WHATSAPP_FROM: z.string().regex(/^\+\d{8,15}$/, 'use E.164, e.g. +14155238886').default('+14155238886'),
+  TWILIO_MESSAGING_SERVICE_SID: optional(z.string().regex(/^MG[0-9a-fA-F]{32}$/, 'must be an MG… Messaging Service SID')),
+  // Shown to players in sandbox mode, e.g. "join silver-tiger" (Console > Messaging > Try WhatsApp).
+  TWILIO_SANDBOX_JOIN_CODE: optional(z.string().trim().max(60)),
+  TWILIO_TIMEOUT_MS: z.coerce.number().int().min(1000).default(10_000),
+  // This API's public base URL, e.g. https://gambknd.onrender.com. Twilio signs webhooks against it.
+  PUBLIC_API_URL: optional(z.string().url()),
+  // Country code assumed for a 10-digit number typed without one.
+  PHONE_DEFAULT_COUNTRY_CODE: z.string().regex(/^\d{1,3}$/).default('91'),
+  APP_NAME: z.string().trim().min(2).max(20).default('Gamb'),
 
   // Only `npm run seed` reads these.
   SUPERADMIN_EMAIL: z.string().optional(),

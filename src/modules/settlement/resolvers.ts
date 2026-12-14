@@ -1,4 +1,5 @@
 import { FINISHED_STATUSES, type BallEvent, type Innings } from '../../providers/cricket/types.js';
+import { isHighSide } from '../markets/fancy.js';
 import type { MarketResult } from '../markets/market.model.js';
 import type { IMarket } from '../markets/market.model.js';
 import type { IMatch } from '../matches/match.model.js';
@@ -28,6 +29,17 @@ function overUnder(value: number, lineX10: number | null, ids: [string, string] 
   return win([value * 10 > lineX10 ? ids[0] : ids[1]], value);
 }
 
+/**
+ * A fancy market whose number was cut short (rain, an abandoned match, a batter who never got out):
+ * what was reached is only a floor. Bets it already decides settle — Yes below it won, No below it
+ * lost — and the rest are void (settlement reads `atLeast`).
+ */
+function floorResult(market: MarketFacts, value: number, reason: string): Resolution {
+  const hi = market.selections.find((s) => isHighSide(s.id))?.id;
+  const passed = hi !== undefined && market.lineX10 !== null && value * 10 > market.lineX10;
+  return { ...win(passed ? [hi] : [], value), reason, atLeast: true };
+}
+
 /** Did the innings end on its own (all out, overs used, chase won), rather than being cut short? */
 export function completedNaturally(inn: Innings, m: MatchFacts): boolean {
   const allotted = inn.allottedBalls ?? (m.scheduledOvers ? m.scheduledOvers * 6 : null);
@@ -55,8 +67,8 @@ function resolveMatchWinner(market: MarketFacts, m: MatchFacts): Resolution | nu
 function resolveInningsTotal(market: MarketFacts, m: MatchFacts): Resolution | null {
   const inn = inningsOf(m, market.params.innings ?? 1);
   if (inn && inn.isComplete && completedNaturally(inn, m)) return overUnder(inn.runs, market.lineX10);
-  // Runs only go up: once the line is passed, Over has won, even if the innings is later cut short.
-  if (inn && market.lineX10 !== null && inn.runs * 10 > market.lineX10) return overUnder(inn.runs, market.lineX10);
+  // Runs only go up: an innings cut short still decides every run line below its score.
+  if (inn && (inn.isComplete || finished(m))) return floorResult(market, inn.runs, 'innings cut short');
   return finished(m) ? voidResult('innings not completed') : null;
 }
 
@@ -100,7 +112,7 @@ function resolveSession(market: MarketFacts, m: MatchFacts, balls: readonly Ball
   const atEnd = own.find((b) => b.isLegal && b.scoreAfter.balls === end);
   if (atEnd) return withPenalty(atEnd.scoreAfter.runs, unplacedWithin(m, inn, own, 0, end), market.lineX10, ['yes', 'no'], finished(m) || inn?.isComplete === true, 'session');
   if (inn?.isComplete && completedNaturally(inn, m)) return overUnder(inn.runs, market.lineX10, ['yes', 'no']);
-  if (inn && market.lineX10 !== null && inn.runs * 10 > market.lineX10) return overUnder(inn.runs, market.lineX10, ['yes', 'no']);
+  if (inn && (inn.isComplete || finished(m))) return floorResult(market, inn.runs, 'session overs not completed');
   return finished(m) || inn?.isComplete ? voidResult('session overs not completed') : null;
 }
 
@@ -125,9 +137,8 @@ function resolveFallOfWicket(market: MarketFacts, m: MatchFacts): Resolution | n
   if (!inn) return finished(m) ? voidResult('innings not played') : null;
   // Wicket never fell: the innings' final total counts if it finished naturally.
   if (inn.isComplete && completedNaturally(inn, m)) return overUnder(inn.runs, market.lineX10);
-  // The total at the fall can't be lower than the score now, so a passed line is already Over.
-  if (market.lineX10 !== null && inn.runs * 10 > market.lineX10) return overUnder(inn.runs, market.lineX10);
-  return inn.isComplete || finished(m) ? voidResult('innings cut short before the wicket') : null;
+  // The total at the fall can't be lower than the score reached, so that score is a floor.
+  return inn.isComplete || finished(m) ? floorResult(market, inn.runs, 'innings cut short before the wicket') : null;
 }
 
 function resolveDismissal(market: MarketFacts, m: MatchFacts, balls: readonly BallEvent[]): Resolution | null {
@@ -144,8 +155,7 @@ function resolvePlayerRuns(market: MarketFacts, m: MatchFacts): Resolution | nul
   const line = inn?.batting.find((b) => b.playerId === market.params.playerId);
   if (!inn || !line) return finished(m) ? voidResult('player did not bat') : null;
   if (line.isOut || (inn.isComplete && completedNaturally(inn, m))) return overUnder(line.runs, market.lineX10);
-  if (market.lineX10 !== null && line.runs * 10 > market.lineX10) return overUnder(line.runs, market.lineX10);
-  return inn.isComplete || finished(m) ? voidResult('innings cut short, player not out below the line') : null;
+  return inn.isComplete || finished(m) ? floorResult(market, line.runs, 'innings cut short with the player not out') : null;
 }
 
 /** Top batsman/bowler: winners are tied leaders (dead heat). Non-participants are void selections. */

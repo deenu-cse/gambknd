@@ -94,6 +94,19 @@ export const settingsPatchSchema = z
     shadingMaxBoostBps: z.number().int().min(0).max(5_000).optional(),
     maintenance: z.object({ enabled: z.boolean(), message: z.string().trim().max(500) }).strict().optional(),
     providerMode: z.enum(PROVIDER_MODES).optional(),
+    /** Sent whole, so one switch can't be saved over a stale copy of the others. */
+    whatsapp: z
+      .object({
+        enabled: z.boolean(),
+        loginOtp: z.boolean(),
+        matchReminders: z.boolean(),
+        matchResults: z.boolean(),
+        securityAlerts: z.boolean(),
+        bonusReminders: z.boolean(),
+        reminderLeadMinutes: z.number().int().min(5).max(240),
+      })
+      .strict()
+      .optional(),
     /** Spaces, dashes, brackets and a leading + are dropped: wa.me links take bare digits. */
     supportWhatsapp: z
       .string()

@@ -3,12 +3,12 @@ import type { z } from 'zod';
 import { authOf, clientInfo } from '../../middleware/auth.js';
 import { parseOrThrow } from '../../middleware/validate.js';
 import { sendCreated, sendOk } from '../../utils/http.js';
-import { adminBetsQuery, listBetsQuery, pnlQuery, positionsQuery, type placeBetSchema } from './bets.schema.js';
+import { adminBetsQuery, listBetsQuery, pnlQuery, positionsQuery, runPositionQuery, type placeBetSchema } from './bets.schema.js';
 import { adminListBets, adminVoidOpenBet, getUserBet, listUserBets } from './bets.service.js';
 import { executeCashout, getCashoutQuote } from './cashout.service.js';
 import { placeBet } from './placement.service.js';
 import { bettingPnl } from './pnl.service.js';
-import { matchPositions } from './positions.service.js';
+import { matchPositions, runPosition } from './positions.service.js';
 
 export async function place(req: Request, res: Response): Promise<void> {
   const { userId } = authOf(req);
@@ -31,6 +31,12 @@ export async function list(req: Request, res: Response): Promise<void> {
 export async function positions(req: Request, res: Response): Promise<void> {
   const q = parseOrThrow(positionsQuery, req.query);
   sendOk(res, await matchPositions(authOf(req).userId, q.matchId));
+}
+
+/** GET /api/bets/run-position?marketId= — the session book behind the ladder icon. */
+export async function runPositionView(req: Request, res: Response): Promise<void> {
+  const q = parseOrThrow(runPositionQuery, req.query);
+  sendOk(res, await runPosition(authOf(req).userId, q.marketId));
 }
 
 export async function pnl(req: Request, res: Response): Promise<void> {

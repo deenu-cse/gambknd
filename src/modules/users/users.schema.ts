@@ -45,3 +45,18 @@ export const changePasswordSchema = z
   .strict();
 
 export type ResponsiblePlayInput = z.infer<typeof responsiblePlaySchema>;
+
+export const whatsappPrefsSchema = z
+  .object({
+    optIn: z.boolean().optional(),
+    prefs: z
+      .object({
+        matchReminders: z.boolean().optional(),
+        matchResults: z.boolean().optional(),
+        securityAlerts: z.boolean().optional(),
+        bonusReminders: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();

@@ -42,6 +42,26 @@ export interface UserPreferences {
   stakePresets?: number[];
 }
 
+/** Which optional WhatsApp messages the player wants. Login codes are always sent when asked for. */
+export interface WhatsappPrefs {
+  matchReminders: boolean;
+  matchResults: boolean;
+  securityAlerts: boolean;
+  bonusReminders: boolean;
+}
+
+export const DEFAULT_WHATSAPP_PREFS: WhatsappPrefs = { matchReminders: true, matchResults: true, securityAlerts: true, bonusReminders: true };
+
+export interface UserWhatsapp {
+  /** Consent to alerts on WhatsApp. Off after the player replies STOP or turns it off. */
+  optIn: boolean;
+  optedOutAt: Date | null;
+  linkedAt: Date | null;
+  /** Last message the player sent us: free-form replies are allowed for 24 hours after it. */
+  lastInboundAt: Date | null;
+  prefs: WhatsappPrefs;
+}
+
 export interface UserTotp {
   enabled: boolean;
   secretEnc: string | null;
@@ -61,6 +81,9 @@ export interface IUser {
   /** What to restore on unsuspend. A permanent self-exclusion lives only in `status`, so it must survive. */
   statusBeforeSuspend: UserStatus | null;
   emailVerified: boolean;
+  /** Verified WhatsApp number in E.164 (+919876543210), or null. Only set after an OTP check. */
+  phone: string | null;
+  whatsapp: UserWhatsapp;
   preferences: UserPreferences;
   responsiblePlay: ResponsiblePlay;
   totp: UserTotp;
@@ -83,6 +106,19 @@ const userSchema = new Schema<IUser>(
     statusReason: { type: String, default: null, maxlength: 500 },
     statusBeforeSuspend: { type: String, enum: [...USER_STATUSES, null], default: null },
     emailVerified: { type: Boolean, default: false },
+    phone: { type: String, default: null, match: /^\+[1-9]\d{7,14}$/ },
+    whatsapp: {
+      optIn: { type: Boolean, default: false },
+      optedOutAt: { type: Date, default: null },
+      linkedAt: { type: Date, default: null },
+      lastInboundAt: { type: Date, default: null },
+      prefs: {
+        matchReminders: { type: Boolean, default: true },
+        matchResults: { type: Boolean, default: true },
+        securityAlerts: { type: Boolean, default: true },
+        bonusReminders: { type: Boolean, default: true },
+      },
+    },
     preferences: {
       oddsFormat: { type: String, enum: ODDS_FORMATS, default: 'decimal' },
       acceptBetterOdds: { type: Boolean, default: true },
@@ -118,6 +154,8 @@ const userSchema = new Schema<IUser>(
 );
 
 userSchema.index({ email: 1 }, { unique: true });
+// One account per WhatsApp number. Partial, so the many accounts without one don't collide on null.
+userSchema.index({ phone: 1 }, { unique: true, partialFilterExpression: { phone: { $type: 'string' } } });
 userSchema.index({ googleId: 1 }, { unique: true, partialFilterExpression: { googleId: { $type: 'string' } } });
 userSchema.index({ createdAt: -1 });
 userSchema.index({ name: 'text', email: 'text' });

@@ -4,6 +4,7 @@ import { createQueueConnection } from '../config/redis.js';
 import { runReconciliation } from '../modules/wallet/reconciliation.service.js';
 import { Wallet } from '../modules/wallet/wallet.model.js';
 import { notify } from '../modules/notifications/notifications.service.js';
+import { alertBonusReady } from '../modules/whatsapp/whatsapp.alerts.js';
 import { getQueue, QUEUE_NAMES } from './queues.js';
 
 export const MAINTENANCE_JOBS = {
@@ -16,16 +17,20 @@ export async function sendBonusReminders(now = Date.now()): Promise<number> {
   const from = new Date(now - 25 * 3600 * 1000);
   const to = new Date(now - 24 * 3600 * 1000);
   let sent = 0;
+  const whatsapp: Array<{ userId: string; dedupeKey: string }> = [];
   for await (const w of Wallet.find({ lastDailyBonusAt: { $gte: from, $lt: to } }).select('userId lastDailyBonusAt').lean().cursor()) {
+    const dedupeKey = `bonus:${w.userId.toString()}:${w.lastDailyBonusAt?.toISOString() ?? ''}`;
     await notify({
       userId: w.userId.toString(),
       type: 'BONUS_AVAILABLE',
       title: 'Daily bonus ready',
       body: 'Your daily play-token bonus is ready to claim in your wallet.',
-      dedupeKey: `bonus:${w.userId.toString()}:${w.lastDailyBonusAt?.toISOString() ?? ''}`,
+      dedupeKey,
     });
+    whatsapp.push({ userId: w.userId.toString(), dedupeKey });
     sent += 1;
   }
+  await alertBonusReady(whatsapp).catch((err: unknown) => logger.warn({ err }, 'whatsapp bonus reminders failed'));
   return sent;
 }
 

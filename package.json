@@ -21,7 +21,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "replay": "tsx src/scripts/replay-match.ts",
-    "seed": "tsx src/scripts/seed.ts"
+    "seed": "tsx src/scripts/seed.ts",
+    "whatsapp:templates": "tsx src/scripts/whatsapp-templates.ts"
   },
   "dependencies": {
     "@socket.io/redis-adapter": "^8.3.0",

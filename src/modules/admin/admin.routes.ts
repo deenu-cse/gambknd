@@ -16,6 +16,7 @@ import * as tokenRequests from '../tokenRequests/tokenRequests.controller.js';
 import { approveTokenRequestSchema, rejectTokenRequestSchema } from '../tokenRequests/tokenRequests.schema.js';
 import * as withdrawals from '../withdrawals/withdrawals.controller.js';
 import { decideWithdrawalSchema } from '../withdrawals/withdrawals.schema.js';
+import * as whatsapp from '../whatsapp/whatsapp.admin.js';
 
 /** Everything under /api/admin except /api/admin/auth. Admin-realm token + staff role required. */
 export function createAdminRouter(): Router {
@@ -34,6 +35,9 @@ export function createAdminRouter(): Router {
   r.patch('/settings/payment-qr', createLimiter({ name: 'admin:payment-qr', windowMs: 60_000, limit: 5, key: userKey }), validateBody(paymentQrPatchSchema), admin.updatePaymentQr);
   r.patch('/settings', validateBody(settingsPatchSchema), admin.updateSettings);
   r.get('/system/health', admin.systemHealth);
+  r.get('/whatsapp', whatsapp.adminWhatsAppStatus);
+  r.post('/whatsapp/test', createLimiter({ name: 'admin:whatsapp-test', windowMs: 60_000, limit: 5, key: userKey }), validateBody(whatsapp.whatsappTestSchema), whatsapp.adminWhatsAppTest);
+  r.post('/whatsapp/templates', createLimiter({ name: 'admin:whatsapp-templates', windowMs: 60_000, limit: 5, key: userKey }), validateBody(whatsapp.whatsappTemplatesSchema), whatsapp.adminWhatsAppTemplates);
 
   r.get('/users', admin.listUsers);
   r.post('/users', createLimiter({ name: 'admin:create-user', windowMs: 60_000, limit: 20, key: userKey }), validateBody(adminCreateUserSchema), admin.createUser);

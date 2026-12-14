@@ -1,8 +1,10 @@
+import { FANCY_ODDS, fancyFairBps, fancyLines, isFancy, isHighSide, isLowSide, runToLine } from './fancy.js';
 import { normalizeBps, priceSelections } from './odds/margin.js';
 import { applyLiabilityShading } from './odds/shading.js';
 import type { MarketBook } from './liability.js';
 import type { IMarket, ISelection } from './market.model.js';
 import type { PricingContext } from './pricing/context.js';
+import type { MarketDefinition, MarketLike } from './pricing/definition.js';
 import { definitionFor } from './pricing/registry.js';
 import { BALL_REASONS, type MarketStatus, type SuspendReason } from './types.js';
 
@@ -26,9 +28,31 @@ export interface MarketPatch {
   suspendReason: SuspendReason | null;
   suspendToken: string | null;
   selections: ISelection[];
+  /** Fancy markets move their line with the game; every other market keeps the one it opened with. */
+  lineX10: number | null;
   closedAt: Date | null;
   lastPricedAt: Date | null;
   kind: 'status' | 'odds' | null;
+}
+
+/**
+ * Fancy pricing: both sides at rate 100, the No and Yes runs re-centred on the model every pass.
+ * The stored probabilities are the fair chances at those runs (the gap keeps them under 100%).
+ */
+function priceFancy(m: IMarket, ctx: PricingContext, input: EvalInput, def: MarketDefinition, like: MarketLike): { selections: ISelection[]; fair: Record<string, number>; lineX10: number } | null {
+  const hi = m.selections.find((s) => isHighSide(s.id) && s.status === 'ACTIVE')?.id;
+  const lo = m.selections.find((s) => isLowSide(s.id) && s.status === 'ACTIVE')?.id;
+  if (!hi || !lo) return null;
+  const lines = fancyLines(def, like, ctx, input.book, { maxLiability: m.maxLiability, shadingStartBps: input.settings.shadingStartBps });
+  if (!lines) return null;
+  const fair = fancyFairBps(lines, hi, lo);
+  const selections = m.selections.map((s) => {
+    if (s.id === hi) return { ...s, odds: FANCY_ODDS, lineX10: runToLine(lines.yesRun), probabilityBps: fair[hi] ?? 0 };
+    if (s.id === lo) return { ...s, odds: FANCY_ODDS, lineX10: runToLine(lines.noRun), probabilityBps: fair[lo] ?? 0 };
+    return s;
+  });
+  // The one-sided check compares the two sides with each other, not with the gap.
+  return { selections, fair: normalizeBps(fair), lineX10: runToLine(lines.yesRun) };
 }
 
 const REVIEW = /\b(review|drs|third umpire|tv umpire)\b/i;
@@ -45,13 +69,19 @@ export function evaluateMarket(m: IMarket, ctx: PricingContext, input: EvalInput
   const now = new Date();
 
   if (ctx.finished || (def && def.shouldClose(like, ctx))) {
-    return { status: 'CLOSED', suspendReason: null, suspendToken: null, selections: m.selections, closedAt: now, lastPricedAt: m.lastPricedAt, kind: 'status' };
+    return { status: 'CLOSED', suspendReason: null, suspendToken: null, selections: m.selections, lineX10: m.lineX10, closedAt: now, lastPricedAt: m.lastPricedAt, kind: 'status' };
   }
 
   // ── Price ──
   let selections = m.selections;
   let fair: Record<string, number> | null = null;
-  if (m.autoManaged && def) {
+  let lineX10 = m.lineX10;
+  if (m.autoManaged && def && isFancy(m.type)) {
+    const priced = priceFancy(m, ctx, input, def, like);
+    if (priced) {
+      ({ selections, fair, lineX10 } = priced);
+    }
+  } else if (m.autoManaged && def) {
     const raw = def.price(like, ctx);
     const active = m.selections.filter((s) => s.status === 'ACTIVE');
     if (raw && active.length >= 2) {
@@ -89,7 +119,8 @@ export function evaluateMarket(m: IMarket, ctx: PricingContext, input: EvalInput
   if (reason) status = 'SUSPENDED';
 
   const statusChanged = status !== m.status || reason !== m.suspendReason || token !== m.suspendToken;
-  const oddsChanged = selections.some((s, i) => s.odds !== m.selections[i]?.odds);
+  // A fancy line moving is a price change too: the runs on screen are part of the price.
+  const oddsChanged = lineX10 !== m.lineX10 || selections.some((s, i) => s.odds !== m.selections[i]?.odds || (s.lineX10 ?? null) !== (m.selections[i]?.lineX10 ?? null));
   const probChanged = selections.some((s, i) => s.probabilityBps !== m.selections[i]?.probabilityBps);
   if (!statusChanged && !oddsChanged && !probChanged) return null;
   return {
@@ -97,6 +128,7 @@ export function evaluateMarket(m: IMarket, ctx: PricingContext, input: EvalInput
     suspendReason: reason,
     suspendToken: token,
     selections,
+    lineX10,
     closedAt: null,
     lastPricedAt: fair ? now : m.lastPricedAt,
     kind: statusChanged ? 'status' : oddsChanged ? 'odds' : null,

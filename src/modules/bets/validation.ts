@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import { AppError } from '../../utils/errors.js';
+import { isFancy } from '../markets/fancy.js';
 import { layOdds } from '../markets/lay.js';
 import { getBook } from '../markets/liability.js';
 import { Market, type IMarket, type ISelection } from '../markets/market.model.js';
@@ -14,6 +15,8 @@ export interface LegRequest {
   marketId: string;
   selectionId: string;
   odds: number;
+  /** Fancy markets: the line (run) the user saw. Required there, since the line moves every ball. */
+  lineX10?: number;
 }
 
 export interface ResolvedLeg {
@@ -23,6 +26,13 @@ export interface ResolvedLeg {
   requestedOdds: number;
   /** Odds the bet will be struck at. */
   odds: number;
+  /** Line the leg is struck at: the side's own line on fancy markets, the market's elsewhere. */
+  lineX10: number | null;
+}
+
+/** The line a selection is offered at right now. */
+export function offeredLine(market: Pick<IMarket, 'type' | 'lineX10'>, selection: Pick<ISelection, 'lineX10'>): number | null {
+  return isFancy(market.type) ? (selection.lineX10 ?? market.lineX10) : market.lineX10;
 }
 
 /** Why a market can't take a bet right now, as a typed error. */
@@ -60,7 +70,7 @@ export async function resolveLegs(legs: readonly LegRequest[], acceptBetterOdds:
   const matchIds = [...new Set([...markets.values()].map((m) => m.matchId.toString()))];
   const matches = new Map((await Match.find({ _id: { $in: matchIds } }).select('_id title bettingEnabled status').lean()).map((m) => [m._id.toString(), m]));
 
-  const changed: Array<{ marketId: string; selectionId: string; requested: number; current: number }> = [];
+  const changed: Array<{ marketId: string; selectionId: string; requested: number; current: number; requestedLineX10?: number; currentLineX10?: number | null }> = [];
   const resolved = legs.map((l) => {
     const market = markets.get(l.marketId);
     if (!market) throw AppError.notFound('Market');
@@ -71,13 +81,19 @@ export async function resolveLegs(legs: readonly LegRequest[], acceptBetterOdds:
     if (!selection || selection.status !== 'ACTIVE') throw new AppError('SELECTION_INACTIVE', 'That selection is not available', { marketId: l.marketId, selectionId: l.selectionId });
     const current = currentOdds(market, selection, side);
     if (current === null) throw new AppError('LAY_UNAVAILABLE', 'This selection can only be backed', { marketId: l.marketId, selectionId: l.selectionId });
+    const line = offeredLine(market, selection);
+    if (isFancy(market.type)) {
+      // Session runs move every ball; a bet is only ever struck at the run the user saw.
+      if (l.lineX10 === undefined) throw AppError.badRequest('Sessions now move with every ball: refresh the page and place the bet again');
+      if (l.lineX10 !== line) changed.push({ marketId: l.marketId, selectionId: l.selectionId, requested: l.odds, current, requestedLineX10: l.lineX10, currentLineX10: line });
+    }
     let odds = l.odds;
     if (isWorse(current, l.odds, side) || (current !== l.odds && !acceptBetterOdds)) {
       changed.push({ marketId: l.marketId, selectionId: l.selectionId, requested: l.odds, current });
     } else if (current !== l.odds) {
       odds = current;
     }
-    return { market, selection, match: match!, requestedOdds: l.odds, odds };
+    return { market, selection, match: match!, requestedOdds: l.odds, odds, lineX10: line };
   });
   if (changed.length > 0) throw new AppError('ODDS_CHANGED', 'Odds have changed. Review the new prices and place again.', { legs: changed });
 

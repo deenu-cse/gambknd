@@ -8,6 +8,7 @@ import { clearMatchChangeHandlers, registerMatchChangeHandler } from '../matches
 import { Match } from '../matches/match.model.js';
 import { updateSettings } from '../settings/settings.service.js';
 import { onMatchChange, reevaluateMatch, reopenAfterBall, setReopenScheduler } from './engine.js';
+import { isFancy, isHighSide, isLowSide } from './fancy.js';
 import { addExposure } from './liability.js';
 import { Market } from './market.model.js';
 import { isOnLadder } from './odds/ladder.js';
@@ -90,6 +91,15 @@ describe('pre-match markets', () => {
     }
     for (const market of m.values()) {
       expect(market.selections.every((s) => isOnLadder(s.odds))).toBe(true);
+      if (isFancy(market.type)) {
+        // Sessions: both sides at rate 100, Yes one run above No; that gap is the margin.
+        const yes = market.selections.find((s) => isHighSide(s.id))!;
+        const no = market.selections.find((s) => isLowSide(s.id))!;
+        expect([yes.odds, no.odds], market.key).toEqual([200, 200]);
+        expect((yes.lineX10 ?? 0) - (no.lineX10 ?? 0), market.key).toBe(10);
+        expect(market.lineX10, market.key).toBe(yes.lineX10);
+        continue;
+      }
       expect(bookOverroundBps(market.selections.map((s) => s.odds))).toBeGreaterThanOrEqual(market.marginBps - 10);
     }
     expect(m.get('INNINGS_TOTAL:1')?.lineX10 ?? 0).toBeGreaterThan(0);

@@ -1,6 +1,20 @@
 import type { ClientSession } from 'mongoose';
 import { env } from '../../config/env.js';
-import { DEFAULT_SETTINGS, Settings, type ISettings } from './settings.model.js';
+import { DEFAULT_SETTINGS, DEFAULT_WHATSAPP_SETTINGS, Settings, type ISettings, type WhatsappSettings } from './settings.model.js';
+
+/** Each switch falls back to its default, so a document from before a switch existed reads as on. */
+function whatsappOf(w: Partial<WhatsappSettings> | null | undefined): WhatsappSettings {
+  const d = DEFAULT_WHATSAPP_SETTINGS;
+  return {
+    enabled: w?.enabled ?? d.enabled,
+    loginOtp: w?.loginOtp ?? d.loginOtp,
+    matchReminders: w?.matchReminders ?? d.matchReminders,
+    matchResults: w?.matchResults ?? d.matchResults,
+    securityAlerts: w?.securityAlerts ?? d.securityAlerts,
+    bonusReminders: w?.bonusReminders ?? d.bonusReminders,
+    reminderLeadMinutes: w?.reminderLeadMinutes ?? d.reminderLeadMinutes,
+  };
+}
 
 export type PlatformSettings = Omit<ISettings, '_id' | 'defaultMarginsBps' | 'paymentQrImage'> & { defaultMarginsBps: Record<string, number> };
 
@@ -33,6 +47,7 @@ function toPlain(doc: ISettings & { defaultMarginsBps: unknown }): PlatformSetti
     supportWhatsapp: doc.supportWhatsapp ?? '',
     paymentQrConfigured: Boolean(doc.paymentQrConfigured ?? doc.paymentQrImage),
     providerMode: doc.providerMode,
+    whatsapp: whatsappOf(doc.whatsapp),
     version: doc.version,
     updatedBy: doc.updatedBy,
     updatedAt: doc.updatedAt,

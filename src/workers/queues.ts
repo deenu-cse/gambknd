@@ -7,6 +7,7 @@ export const QUEUE_NAMES = {
   markets: 'markets',
   bets: 'bets',
   settlement: 'settlement',
+  whatsapp: 'whatsapp',
 } as const;
 
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];

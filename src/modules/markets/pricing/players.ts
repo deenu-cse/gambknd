@@ -103,12 +103,16 @@ export const playersDefinition: MarketDefinition = {
     return weights.length >= 2 && weights.length === ids.size ? Object.fromEntries(weights) : null;
   },
 
+  banked(m, ctx) {
+    return ctx.inningsOf(m.params.innings ?? 1)?.batting.find((b) => b.playerId === m.params.playerId)?.runs ?? 0;
+  },
+
   shouldClose(m, ctx) {
     if (ctx.finished) return true;
     if (m.type !== 'PLAYER_RUNS') return !preMatch(ctx);
     const inn = ctx.inningsOf(m.params.innings ?? 1);
     if (!inn || inn.isComplete) return !!inn;
     const line = inn.batting.find((b) => b.playerId === m.params.playerId);
-    return !line || line.isOut || (m.lineX10 !== null && line.runs * 10 > m.lineX10);
+    return !line || line.isOut;
   },
 };

@@ -13,13 +13,14 @@ import { createSession, revokeAllSessions, type ClientInfo, type IssuedTokens } 
 import { generateTotpSecret, openSecret, sealSecret, totpUri, verifyTotp } from './totp.js';
 import { consumeUserToken, sendPasswordResetEmail, sendVerificationEmail } from './userToken.service.js';
 import { provisionNewUser } from './provisioning.js';
+import { alertNewSignIn } from '../whatsapp/whatsapp.alerts.js';
 
 export interface AuthResult {
   user: PublicUser;
   tokens: IssuedTokens;
 }
 
-function assertCanLogin(user: UserDoc): void {
+export function assertCanLogin(user: UserDoc): void {
   if (user.status === 'suspended') {
     throw new AppError('ACCOUNT_SUSPENDED', 'This account is suspended. Contact support.');
   }
@@ -35,7 +36,7 @@ async function liftExpiredExclusion(user: UserDoc): Promise<void> {
   }
 }
 
-async function completeLogin(user: UserDoc, realm: Realm, client: ClientInfo): Promise<AuthResult> {
+export async function completeLogin(user: UserDoc, realm: Realm, client: ClientInfo): Promise<AuthResult> {
   await liftExpiredExclusion(user);
   user.lastLoginAt = new Date();
   await user.save();
@@ -85,6 +86,7 @@ export async function login(input: LoginInput, realm: Realm, client: ClientInfo)
 
   await clearLoginFailures(realm, input.email);
   const result = await completeLogin(user, realm, client);
+  if (realm === 'user') alertNewSignIn(user, client);
   if (realm === 'admin') await recordAudit({ id: user._id.toString(), role: user.role, ip: client.ip }, { action: 'auth.admin_login', targetType: 'user', targetId: user._id.toString() });
   return result;
 }
@@ -124,7 +126,9 @@ export async function loginWithGoogle(idToken: string, client: ClientInfo): Prom
     }
   }
   assertCanLogin(user);
-  return completeLogin(user, 'user', client);
+  const result = await completeLogin(user, 'user', client);
+  alertNewSignIn(user, client);
+  return result;
 }
 
 export async function requestPasswordReset(email: string): Promise<void> {

@@ -279,7 +279,7 @@ describe('admin system health', () => {
     const { data } = (await agent.get('/api/admin/system/health')).body;
     expect(data.dependencies.mongo.ok).toBe(true);
     expect(data.dependencies.redis.ok).toBe(true);
-    expect(data.queues.map((q: { name: string }) => q.name)).toEqual(['maintenance', 'sync', 'markets', 'bets', 'settlement']);
+    expect(data.queues.map((q: { name: string }) => q.name)).toEqual(['maintenance', 'sync', 'markets', 'bets', 'settlement', 'whatsapp']);
     expect(data.errorRate.windowMinutes).toBe(15);
     expect(data.errorRate.requests).toBeGreaterThan(0);
   });

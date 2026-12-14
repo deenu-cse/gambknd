@@ -14,6 +14,9 @@ import { setAcceptanceScheduler } from '../modules/bets/placement.service.js';
 import { bullmqSettlementScheduler, scheduleSettlementCatchUp, startSettlementWorker } from './settlement.worker.js';
 import { onMatchChangeSettle, setSettlementScheduler } from '../modules/settlement/settlement.handler.js';
 import { enableNewMarketTypes } from '../modules/settings/settings.service.js';
+import { onMatchChangeWhatsApp, setResultsScheduler } from '../modules/whatsapp/whatsapp.alerts.js';
+import { setWhatsAppEnqueuer, whatsappConfigured } from '../modules/whatsapp/whatsapp.service.js';
+import { bullmqResultsScheduler, bullmqWhatsAppEnqueuer, scheduleWhatsAppJobs, startWhatsAppWorker } from './whatsapp.worker.js';
 
 /** Background process: `npm run worker`. Runs separately from the API so jobs survive API restarts. */
 async function main(): Promise<void> {
@@ -27,11 +30,17 @@ async function main(): Promise<void> {
   // Settlement runs after the engine has closed whatever this change decided.
   setSettlementScheduler(bullmqSettlementScheduler);
   registerMatchChangeHandler('settlement', onMatchChangeSettle);
-  const workers: Worker[] = [startMaintenanceWorker(), startSyncWorker(), startMarketsWorker(), startBetsWorker(), startSettlementWorker()];
+  // WhatsApp alerts go through their own rate-limited queue; finished matches get a results summary.
+  setWhatsAppEnqueuer(bullmqWhatsAppEnqueuer);
+  setResultsScheduler(bullmqResultsScheduler);
+  registerMatchChangeHandler('whatsapp', onMatchChangeWhatsApp);
+  const workers: Worker[] = [startMaintenanceWorker(), startSyncWorker(), startMarketsWorker(), startBetsWorker(), startSettlementWorker(), startWhatsAppWorker()];
   await scheduleMaintenance();
   await schedulePoller();
   await scheduleBetSweeper();
   await scheduleSettlementCatchUp();
+  await scheduleWhatsAppJobs();
+  if (whatsappConfigured()) logger.info('whatsapp alerts on');
   logger.info({ workers: workers.map((w) => w.name) }, 'workers started');
 
   let stopping = false;

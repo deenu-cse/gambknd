@@ -11,6 +11,9 @@ import {
   resetPasswordSchema,
   totpCodeSchema,
   verifyEmailSchema,
+  whatsappSignupSchema,
+  whatsappStartSchema,
+  whatsappVerifySchema,
 } from './auth.schema.js';
 import type { Realm } from './session.model.js';
 
@@ -32,6 +35,10 @@ export function createAuthRouter(realm: Realm): Router {
   if (realm === 'user') {
     r.post('/register', credentialLimiter, validateBody(registerSchema), c.register);
     r.post('/google', credentialLimiter, validateBody(googleLoginSchema), c.google);
+    // Each code costs a WhatsApp message: per-IP limit here, per-number limits in the OTP service.
+    r.post('/whatsapp/start', createLimiter({ name: 'user:whatsapp-otp', windowMs: 15 * 60_000, limit: 10 }), validateBody(whatsappStartSchema), c.whatsappStart);
+    r.post('/whatsapp/verify', credentialLimiter, validateBody(whatsappVerifySchema), c.whatsappVerify);
+    r.post('/whatsapp/signup', credentialLimiter, validateBody(whatsappSignupSchema), c.whatsappSignup);
     r.post('/forgot-password', emailLimiter, validateBody(forgotPasswordSchema), c.forgotPassword);
     r.post('/reset-password', credentialLimiter, validateBody(resetPasswordSchema), c.resetPassword);
     r.post('/verify-email', credentialLimiter, validateBody(verifyEmailSchema), c.verifyEmail);

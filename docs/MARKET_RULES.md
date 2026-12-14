@@ -4,9 +4,9 @@ Plain-language rules for every market the engine creates. Settlement (Phase 6) i
 
 ## General
 - **Odds** are decimal, stored ×100 (`185` = 1.85), always on the standard ladder and clamped to 1.01–100.
-- **Lines** are fixed when a market is created (e.g. `145.5`). Prices move with the game; the line never does, so every bet on a market shares one line. A line market whose line has already been passed closes (the Over/Yes side has won).
-- **Margin** is applied proportionally: implied probabilities sum to 1 + margin. Defaults are per type in Settings (match winner 5%, toss 5%, innings total 6%, sessions / next over / fall of wicket / player runs / opening partnership 8%, dismissal method 10%, top batsman/bowler 15%). Admins can override them per market.
-- **Liability shading**: when the house's worst-case loss on one selection passes 50% of the market's max liability, that selection is shortened (by up to 15% of its probability) and the others lengthen.
+- **Line markets are sessions** (innings total, overs 1–N, next over, fall of wicket, player runs). Their runs move with every ball and each bet keeps the run it was struck at. See *Sessions* below.
+- **Margin** is applied proportionally to priced markets: implied probabilities sum to 1 + margin. Defaults are per type in Settings (match winner 5%, toss 5%, opening partnership 8%, dismissal method 10%, top batsman/bowler 15%). Admins can override them per market. Sessions carry no price margin: both sides are at even money, and the house edge is the one-run gap between No and Yes.
+- **Liability shading**: when the house's worst-case loss on one selection passes 50% of the market's max liability, that selection is shortened (by up to 15% of its probability) and the others lengthen. On a session the runs move instead: up to 3 runs against the side the house is exposed to.
 - **States**: `PENDING → OPEN ⇄ SUSPENDED → CLOSED → SETTLED`, or `VOID` from any unsettled state.
 - **Automatic suspension** of in-play markets happens:
   - on **every delivery**, with reason `BALL`, `WICKET` or `BOUNDARY`. The market reopens after the reopen delay (default 3 s; ×1.5 after a wicket). A newer delivery restarts the wait.
@@ -19,6 +19,16 @@ Plain-language rules for every market the engine creates. Settlement (Phase 6) i
 - **Match finished**: every remaining market closes. Abandoned / no result: see each market below.
 - **Penalty runs** count in session and over runs. The data feed sometimes shows penalty runs on the scorecard without putting them on any delivery. When that happens, the system notes the span of balls in which they appeared. A session or over market counts them if they surely fell inside its overs and ignores them if they surely fell outside. If they may have fallen inside and would change the result, the market waits. If it is still unsure when the innings ends, it is voided.
 
+## Sessions
+- **Two runs, one apart.** Each session shows a No run and a Yes run, such as No 165 / Yes 166, both at rate 100 (even money). No wins if the final number is **below** its run; Yes wins at its run **or more**. A result exactly on the gap (165 here) loses both sides.
+- **Moving runs.** On every evaluation the pair is re-centred on the model's median for the final number, then shaded for liability. The No run never sits at or below runs already scored.
+- **Struck at the run on screen.** A bet sends the run (x.5 line) it was placed at. If the runs moved before it lands, or during the bet delay, the bet is refused with "odds changed" and the player clicks the new run.
+- **Each bet settles on its own run.** When the result is known, Yes wins if the final number is above the bet's x.5 line and No wins if it is below. A player holding Yes at a low run and No at a higher run wins both when the result falls in between (a middle).
+- **No early settlement.** A session stays open until its own closing point (table below), even after the score passes a run.
+- **Cut short.** If rain, a reduction or abandonment stops a session early, the score at that point is a floor. Bets whose run the score had already passed settle (Yes won, No lost). Bets on runs not yet reached are void.
+- **Run position.** The book icon on a session shows, for each range of final numbers, what the player's open bets on it make or lose.
+- **Manual settlement.** Admins settle a session by entering the final number. Choosing a winning side isn't enough, because bets sit at different runs.
+
 ## Main
 | Market | Selections | Open | Closes | Settles | Void when |
 |---|---|---|---|---|---|
@@ -28,14 +38,14 @@ Plain-language rules for every market the engine creates. Settlement (Phase 6) i
 ## Innings
 | Market | Line | Opens | Closes | Settles on | Void when |
 |---|---|---|---|---|---|
-| Innings Total Runs | projected total at creation | innings 1 pre-match; innings 2 once innings 1 ends | innings end | final innings total. A completed chase counts its actual total. | the innings is reduced by rain before it is completed, or the match is abandoned |
-| Overs 1–N Runs (sessions: T20 6/10/15/20, T10 3/6, ODI 10–50) | expected runs to the end of over N | with the innings | when over N (the session's last) starts | Yes if runs at end of over N ≥ line + 0.5. If the innings is completed earlier (all out or chase won), its final total counts. | the session's overs are not bowled because of rain/reduction or abandonment |
-| Over K Runs (next over) | expected runs in that over | between overs | first delivery of that over | all runs in the over, including extras and penalty runs | the over is not completed and the innings did not end (rain) |
+| Innings Total Runs | projected total, re-centred every ball | innings 1 pre-match; innings 2 once innings 1 ends | innings end | final innings total. A completed chase counts its actual total. | cut short by rain or abandonment: settled as a floor (see *Sessions*) |
+| Overs 1–N Runs (sessions: T20 6/10/15/20, T10 3/6, ODI every 5 overs from 10 to 50) | expected runs to the end of over N, re-centred every ball | with the innings | when over N (the session's last) starts | runs at the end of over N. If the innings is completed earlier (all out or chase won), its final total counts. | cut short by rain or abandonment: settled as a floor |
+| Only Over K Runs (next over) | expected runs in that over, re-centred every ball | from the start of the over before it (or between overs) | first delivery of over K | all runs in the over, including extras and penalty runs | the over is not completed and the innings did not end (rain) |
 
 ## Wickets
 | Market | Opens | Closes | Settles on | Void when |
 |---|---|---|---|---|
-| Fall of Nth Wicket (runs O/U) | after wicket N−1 (wicket 1 from the first ball) | when wicket N falls | team total when wicket N falls. If it never falls, the innings' final total. | the innings is reduced or abandoned before wicket N with the line not yet passed |
+| Fall of Nth Wicket (runs, a session) | after wicket N−1 (wicket 1 from the first ball) | when wicket N falls | team total when wicket N falls. If it never falls, the innings' final total. | the innings is reduced or abandoned before wicket N: settled as a floor |
 | Method of Nth Dismissal: Caught / Bowled / LBW / Run Out / Other (stumped, hit wicket, retired out, obstructing…) | with Fall of Nth Wicket | when wicket N falls | how wicket N fell | wicket N never falls |
 
 ## Players
@@ -43,7 +53,7 @@ Plain-language rules for every market the engine creates. Settlement (Phase 6) i
 |---|---|---|---|---|
 | Top Batsman (per team) | pre-match, from the squad | first ball | most runs for that team. Ties are a dead heat: stake ÷ number tied, at full odds. | the player takes no part in the match (not in any batting/bowling line) |
 | Top Bowler (per team) | pre-match | first ball | most wickets. Ties are broken by fewest runs conceded, then a dead heat. | as above, or no wickets fall |
-| Player Runs O/U (top three in each order) | when the batter is at the crease | dismissal, innings end, or line passed | the batter's final runs in that innings. Retired not out counts as their score. | the innings is abandoned with the line not passed |
+| Player Runs (a session; top three in each order) | when the batter is at the crease | dismissal or innings end | the batter's final runs in that innings. Retired not out counts as their score. | the innings is abandoned: settled as a floor |
 
 ## Specials
 | Market | Opens | Closes | Settles on | Void when |

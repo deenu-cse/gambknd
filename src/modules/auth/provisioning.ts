@@ -11,6 +11,8 @@ export interface NewUserInput {
   googleId?: string;
   avatar?: string | null;
   emailVerified: boolean;
+  /** A WhatsApp number already verified by OTP (sign-up with WhatsApp). */
+  phone?: string;
 }
 
 function isDuplicateKey(err: unknown): boolean {
@@ -34,6 +36,7 @@ export async function provisionNewUser(input: NewUserInput): Promise<UserDoc> {
             googleId: input.googleId ?? null,
             avatar: input.avatar ?? null,
             emailVerified: input.emailVerified,
+            ...(input.phone ? { phone: input.phone, whatsapp: { optIn: true, linkedAt: new Date() } } : {}),
           },
         ],
         { session },
@@ -45,6 +48,9 @@ export async function provisionNewUser(input: NewUserInput): Promise<UserDoc> {
   } catch (err) {
     if (isDuplicateKey(err) && (err as { keyPattern?: Record<string, unknown> }).keyPattern?.email !== undefined) {
       throw new AppError('EMAIL_TAKEN', 'An account with this email already exists');
+    }
+    if (isDuplicateKey(err) && (err as { keyPattern?: Record<string, unknown> }).keyPattern?.phone !== undefined) {
+      throw new AppError('PHONE_TAKEN', 'This WhatsApp number is already linked to an account');
     }
     throw err;
   }

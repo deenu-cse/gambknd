@@ -23,6 +23,11 @@ export interface ISelection {
   /** Fair (pre-margin) probability, basis points. Never shown to users. */
   probabilityBps: number;
   status: SelectionStatus;
+  /**
+   * Fancy markets: the x.5 line this side is offered at right now (No and Yes sit one run apart).
+   * It moves with the game; a bet keeps the line it was struck at. null elsewhere.
+   */
+  lineX10?: number | null;
 }
 
 export interface MarketResult {
@@ -35,6 +40,11 @@ export interface MarketResult {
   settledValue: number | null;
   /** Selections void within an otherwise settled market (e.g. a player who didn't take part). */
   voidSelectionIds: string[];
+  /**
+   * Fancy markets cut short: `settledValue` is only a floor. Bets it already decides settle (Yes
+   * below it won, No below it lost); bets at runs above it are void.
+   */
+  atLeast?: boolean;
 }
 
 export interface IMarket {
@@ -84,6 +94,7 @@ const selectionSchema = new Schema<ISelection>(
     odds: { type: Number, required: true, min: 101, max: 10_000, validate: Number.isInteger },
     probabilityBps: { type: Number, required: true, min: 0, max: 10_000 },
     status: { type: String, enum: SELECTION_STATUSES, default: 'ACTIVE' },
+    lineX10: { type: Number, default: null },
   },
   { _id: false },
 );

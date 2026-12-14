@@ -55,7 +55,9 @@ async function wallet(agent: request.Agent) {
 }
 function slip(m: IMarket, stake: number, sel = 0, oddsDelta = 0) {
   const s = m.selections[sel]!;
-  return { marketId: m._id.toString(), selectionId: s.id, odds: s.odds + oddsDelta, stake, idempotencyKey: randomUUID() };
+  // Like the app: a session bet carries the run on screen.
+  const line = s.lineX10 === null || s.lineX10 === undefined ? {} : { lineX10: s.lineX10 };
+  return { marketId: m._id.toString(), selectionId: s.id, odds: s.odds + oddsDelta, ...line, stake, idempotencyKey: randomUUID() };
 }
 
 describe('pre-match singles', () => {

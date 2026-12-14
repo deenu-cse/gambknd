@@ -1,7 +1,10 @@
+import { env } from '../../config/env.js';
 import { AppError } from '../../utils/errors.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
 import { revokeAllSessions } from '../auth/session.service.js';
-import { User, type UserDoc } from './user.model.js';
+import { checkOtp, requirePhone, sendOtp, type OtpSent } from '../whatsapp/otp.service.js';
+import { queueWhatsApp } from '../whatsapp/whatsapp.service.js';
+import { User, type UserDoc, type WhatsappPrefs } from './user.model.js';
 import { toPublicUser, type PublicUser } from './user.serializer.js';
 import { applyDuePendingIncrease, LIMIT_INCREASE_DELAY_MS, planLimitChange } from './responsiblePlay.js';
 import { BREAK_DURATIONS, EXCLUSION_DURATIONS, type ResponsiblePlayInput } from './users.schema.js';
@@ -100,4 +103,61 @@ export async function changePassword(
   await user.save();
   // Every other device has to log in again with the new password.
   await revokeAllSessions(userId, 'password_changed', { exceptSessionId: currentSessionId });
+}
+
+// ── WhatsApp ──
+
+/** Sends a code to the number the player wants to link. The number is only saved once the code checks out. */
+export async function startWhatsAppLink(userId: string, phoneInput: string): Promise<OtpSent> {
+  await load(userId);
+  return sendOtp('link', requirePhone(phoneInput), { userId });
+}
+
+export async function verifyWhatsAppLink(userId: string, phoneInput: string, code: string): Promise<PublicUser> {
+  const phone = requirePhone(phoneInput);
+  await checkOtp('link', phone, code);
+  const user = await load(userId);
+  if (await User.exists({ phone, _id: { $ne: user._id } })) throw new AppError('PHONE_TAKEN', 'This WhatsApp number is linked to another account');
+  if (user.phone !== phone) user.whatsapp.lastInboundAt = null;
+  user.phone = phone;
+  user.whatsapp.optIn = true;
+  user.whatsapp.optedOutAt = null;
+  user.whatsapp.linkedAt = new Date();
+  try {
+    await user.save();
+  } catch (err) {
+    if ((err as { code?: number }).code === 11000) throw new AppError('PHONE_TAKEN', 'This WhatsApp number is linked to another account');
+    throw err;
+  }
+  await queueWhatsApp({ kind: 'linked', to: phone, userId, vars: { app: env.APP_NAME } });
+  return view(user);
+}
+
+export async function updateWhatsAppPrefs(userId: string, input: { optIn?: boolean; prefs?: Partial<WhatsappPrefs> }): Promise<PublicUser> {
+  const user = await load(userId);
+  if (!user.phone) throw new AppError('INVALID_STATE', 'Link a WhatsApp number first');
+  if (input.optIn !== undefined) {
+    user.whatsapp.optIn = input.optIn;
+    if (input.optIn) user.whatsapp.optedOutAt = null;
+  }
+  for (const key of ['matchReminders', 'matchResults', 'securityAlerts', 'bonusReminders'] as const) {
+    const value = input.prefs?.[key];
+    if (value !== undefined) user.whatsapp.prefs[key] = value;
+  }
+  await user.save();
+  return view(user);
+}
+
+export async function unlinkWhatsApp(userId: string): Promise<PublicUser> {
+  const user = await load(userId, true);
+  if (!user.phone) return view(user);
+  if (!user.passwordHash && !user.googleId) {
+    throw new AppError('INVALID_STATE', 'WhatsApp is how you log in. Set a password first (use "Forgot password" with your email), then remove it.');
+  }
+  user.phone = null;
+  user.whatsapp.optIn = false;
+  user.whatsapp.linkedAt = null;
+  user.whatsapp.lastInboundAt = null;
+  await user.save();
+  return view(user);
 }

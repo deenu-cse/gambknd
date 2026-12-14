@@ -16,3 +16,14 @@ process.env.SMTP_URL = '';
 process.env.SPORTMONKS_API_TOKEN = '';
 process.env.CRICAPI_KEY = '';
 process.env.LIVE_DATA_PROVIDER = 'auto';
+// Never reach Twilio either: tests plug in a fake client with setWhatsAppForTests().
+process.env.WHATSAPP_MODE = 'off';
+process.env.TWILIO_ACCOUNT_SID = '';
+process.env.TWILIO_AUTH_TOKEN = '';
+process.env.TWILIO_API_KEY_SID = '';
+process.env.TWILIO_API_KEY_SECRET = '';
+process.env.TWILIO_MESSAGING_SERVICE_SID = '';
+process.env.TWILIO_SANDBOX_JOIN_CODE = 'join silver-tiger';
+process.env.TWILIO_WHATSAPP_FROM = '+14155238886';
+process.env.PUBLIC_API_URL = 'https://api.example.test';
+process.env.APP_NAME = 'Gamb';

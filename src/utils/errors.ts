@@ -8,6 +8,8 @@ export const ErrorCodes = {
   REFRESH_TOKEN_REUSED: 401,
   TOTP_REQUIRED: 401,
   TOTP_INVALID: 401,
+  OTP_INVALID: 401,
+  OTP_EXPIRED: 401,
   FORBIDDEN: 403,
   ACCOUNT_SUSPENDED: 403,
   ACCOUNT_SELF_EXCLUDED: 403,
@@ -16,6 +18,7 @@ export const ErrorCodes = {
   NOT_FOUND: 404,
   CONFLICT: 409,
   EMAIL_TAKEN: 409,
+  PHONE_TAKEN: 409,
   REFRESH_CONFLICT: 409,
   DUPLICATE_REQUEST: 409,
   ODDS_CHANGED: 409,
@@ -33,6 +36,8 @@ export const ErrorCodes = {
   INVALID_STATE: 422,
   CASHOUT_UNAVAILABLE: 422,
   BET_REJECTED: 422,
+  /** The number can't get WhatsApp messages from us yet (sandbox: hasn't sent the join code). */
+  WHATSAPP_NOT_REACHABLE: 422,
   ACCOUNT_LOCKED: 423,
   PAYLOAD_TOO_LARGE: 413,
   RATE_LIMITED: 429,
@@ -40,6 +45,7 @@ export const ErrorCodes = {
   PROVIDER_UNAVAILABLE: 502,
   SERVICE_UNAVAILABLE: 503,
   MAINTENANCE_MODE: 503,
+  WHATSAPP_UNAVAILABLE: 503,
 } as const;
 
 export type ErrorCode = keyof typeof ErrorCodes;

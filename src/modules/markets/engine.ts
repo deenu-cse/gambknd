@@ -79,6 +79,7 @@ async function persist(m: IMarket, patch: NonNullable<ReturnType<typeof evaluate
         suspendReason: patch.suspendReason,
         suspendToken: patch.suspendToken,
         selections: patch.selections,
+        lineX10: patch.lineX10,
         lastPricedAt: patch.lastPricedAt,
         ...(patch.closedAt ? { closedAt: patch.closedAt } : {}),
         ...(patch.status === 'SUSPENDED' && m.status !== 'SUSPENDED' ? { lastSuspendedAt: new Date() } : {}),

@@ -24,6 +24,8 @@ import { createLeaderboardRouter } from './modules/leaderboard/leaderboard.route
 import { createCompareRouter } from './modules/compare/compare.routes.js';
 import { createTokenRequestsRouter } from './modules/tokenRequests/tokenRequests.routes.js';
 import { createWithdrawalsRouter } from './modules/withdrawals/withdrawals.routes.js';
+import { createTwilioWebhookRouter } from './modules/whatsapp/whatsapp.webhooks.js';
+import { whatsappPublicStatus } from './modules/whatsapp/whatsapp.service.js';
 import { sendOk } from './utils/http.js';
 import { getSettings } from './modules/settings/settings.service.js';
 import { AppError } from './utils/errors.js';
@@ -86,11 +88,21 @@ export function createApp(): Express {
     sendOk(res, { mongo: 'ok', redis: 'ok' });
   });
 
+  // Twilio's callbacks: form-encoded and signed, so they sit outside /api's JSON-only rule.
+  app.use('/api/webhooks/twilio', createLimiter({ name: 'webhooks:twilio', windowMs: 60_000, limit: 600 }), createTwilioWebhookRouter());
+
   const api = express.Router();
   // Public platform status for the frontends' maintenance banner.
   api.get('/status', async (_req, res) => {
     const settings = await getSettings();
-    sendOk(res, { maintenance: settings.maintenance, providerMode: settings.providerMode, supportWhatsapp: settings.supportWhatsapp, unitsPerToken: 100, serverTime: new Date() });
+    sendOk(res, {
+      maintenance: settings.maintenance,
+      providerMode: settings.providerMode,
+      supportWhatsapp: settings.supportWhatsapp,
+      whatsapp: whatsappPublicStatus(settings),
+      unitsPerToken: 100,
+      serverTime: new Date(),
+    });
   });
   api.use(createLimiter({ name: 'global', windowMs: 60_000, limit: 600 }));
   api.use(requireJsonForMutations);

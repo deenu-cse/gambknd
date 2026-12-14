@@ -77,11 +77,15 @@ export const wicketsDefinition: MarketDefinition = {
     return twoWay(probExceeds(m.lineX10 / 10 - inn.runs, mean));
   },
 
+  banked(m, ctx) {
+    return ctx.inningsOf(m.params.innings ?? 1)?.runs ?? 0;
+  },
+
   shouldClose(m, ctx) {
     const inn = ctx.inningsOf(m.params.innings ?? 1);
     if (ctx.finished || inn?.isComplete) return true;
     if (!inn) return false;
-    if (inn.wickets >= (m.params.wicket ?? 1)) return true;
-    return m.type === 'FALL_OF_NEXT_WICKET' && m.lineX10 !== null && inn.runs * 10 > m.lineX10;
+    // Closes when the wicket falls; the runs line moves with the score until then.
+    return inn.wickets >= (m.params.wicket ?? 1);
   },
 };

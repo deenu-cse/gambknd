@@ -35,13 +35,14 @@ Two sections, In Play and Upcoming. Each row shows:
 
 ### Markets, in this order
 1. **Bookmaker.** One back and one lay rate per runner, with a max bet. Rates are quoted like "15 / 18" (odds of 1.15 and 1.18).
-2. **Match Odds.** Three back prices and three lay prices per runner, best price nearest the centre, each with an amount. Max bet shown in the header.
+2. **Match Odds.** Three back prices and three lay prices per runner, best price nearest the centre, each with an amount. Max bet shown in the header, and a Cashout button there once the user holds a back bet on it (opens a live exit offer per bet).
 3. **Fancy** (sessions), with tabs. Each row shows:
    - The question, such as "34 Over Runs IND", "KL Rahul Runs", "Fall of 2nd Wkt Runs", "2nd Wkt Pship Boundaries" or "Player Boundaries".
    - The bet delay, such as 3s, and a book icon that opens a run-by-run profit and loss table.
-   - No (pink), as a run line with its rate underneath, such as 68 / 110.
-   - Yes (blue), as a run line with its rate, such as 68 / 90.
+   - No (pink), as a run with its rate underneath, such as 165 / 100.
+   - Yes (blue), one run above No, such as 166 / 100.
    - Min and max bet.
+   - Both runs move with every ball (see Sessions in `MARKET_RULES.md`).
 4. **Premium.** Extra markets in category tabs (Match, Innings, Over, Player, Other, My Bets). We fill these from our existing player and special markets.
 
 **Suspended state:** while a ball is in play, the whole row is covered by a "SUSPENDED" overlay and its prices can't be clicked.
@@ -67,9 +68,9 @@ Two sections, In Play and Upcoming. Each row shows:
 |---|---|---|
 | Match Odds | Stake locked. Win pays stake × (odds − 1) on top of the stake | Liability stake × (odds − 1) locked. Wins the stake if the runner loses |
 | Bookmaker | Same as Match Odds, at the quoted rate | Same as Match Odds |
-| Fancy (Haar-Jeet) | Yes at line L, rate r: wins stake × r/100 if the result is L or more | No at line L, rate r: wins stake × r/100 if the result is below L |
+| Fancy (Haar-Jeet) | Yes at run L, rate r: wins stake × r/100 if the result is L or more | No at run L, rate r (what you risk to win 100): wins stake × 100/r if the result is below L. At rate 100 both win the stake. |
 
-- Fancy losses are the stake. If the Yes line is above the No line (No 70 / Yes 71), a result between them loses both sides.
+- Fancy losses are the stake. With No 165 / Yes 166, a result of exactly 165 loses both sides. Each bet keeps the run it was struck at.
 - **Book:** for each runner, the net position if that runner wins, from all of the user's back and lay bets. Shown in green or red under the runner name.
 - **Exposure:** the worst case across a market's outcomes. That amount is locked, rather than the sum of the stakes.
 

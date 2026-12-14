@@ -3,6 +3,29 @@ import { Schema, model } from 'mongoose';
 export const PROVIDER_MODES = ['live', 'replay'] as const;
 export type ProviderMode = (typeof PROVIDER_MODES)[number];
 
+/** Admin switches for WhatsApp. Sending also needs WHATSAPP_MODE and Twilio credentials on the server. */
+export interface WhatsappSettings {
+  enabled: boolean;
+  /** "Continue with WhatsApp" on the login page. */
+  loginOtp: boolean;
+  matchReminders: boolean;
+  matchResults: boolean;
+  securityAlerts: boolean;
+  bonusReminders: boolean;
+  /** How long before the start a match reminder goes out. */
+  reminderLeadMinutes: number;
+}
+
+export const DEFAULT_WHATSAPP_SETTINGS: WhatsappSettings = {
+  enabled: true,
+  loginOtp: true,
+  matchReminders: true,
+  matchResults: true,
+  securityAlerts: true,
+  bonusReminders: true,
+  reminderLeadMinutes: 30,
+};
+
 /** Platform-wide knobs. Exactly one document (_id: 'global'). All amounts in minor units, margins in basis points. */
 export interface ISettings {
   _id: 'global';
@@ -36,6 +59,7 @@ export interface ISettings {
   paymentQrImage: string | null;
   paymentQrConfigured: boolean;
   providerMode: ProviderMode;
+  whatsapp: WhatsappSettings;
   version: number;
   updatedBy: string | null;
   updatedAt: Date;
@@ -83,6 +107,7 @@ export const DEFAULT_SETTINGS: Omit<ISettings, '_id' | 'updatedAt' | 'updatedBy'
   paymentQrImage: null,
   paymentQrConfigured: false,
   providerMode: 'replay',
+  whatsapp: DEFAULT_WHATSAPP_SETTINGS,
 };
 
 const settingsSchema = new Schema<ISettings>(
@@ -112,6 +137,16 @@ const settingsSchema = new Schema<ISettings>(
     paymentQrImage: { type: String, default: null, maxlength: 2_800_000 },
     paymentQrConfigured: { type: Boolean, default: false },
     providerMode: { type: String, enum: PROVIDER_MODES, required: true },
+    // Absent on documents from before WhatsApp: read through settings.service, which fills defaults.
+    whatsapp: {
+      enabled: { type: Boolean },
+      loginOtp: { type: Boolean },
+      matchReminders: { type: Boolean },
+      matchResults: { type: Boolean },
+      securityAlerts: { type: Boolean },
+      bonusReminders: { type: Boolean },
+      reminderLeadMinutes: { type: Number, min: 5, max: 240 },
+    },
     version: { type: Number, default: 0 },
     updatedBy: { type: String, default: null },
   },

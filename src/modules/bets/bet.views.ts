@@ -20,6 +20,8 @@ export interface BetView {
     marketName: string;
     selectionName: string;
     line: string | null;
+    /** The x.5 line the leg was struck at (fancy: the run on the slip), or null. */
+    lineX10: number | null;
     odds: number;
     requestedOdds: number;
     inPlay: boolean;
@@ -54,6 +56,7 @@ export function toBetView(b: IBet): BetView {
       marketName: l.marketName,
       selectionName: l.selectionName,
       line: l.lineX10 === null ? null : (l.lineX10 / 10).toFixed(1),
+      lineX10: l.lineX10,
       odds: l.odds,
       requestedOdds: l.requestedOdds,
       inPlay: l.inPlay,

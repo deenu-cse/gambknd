@@ -4,7 +4,15 @@ import { BET_SIDES, BET_STATUSES } from './bet.model.js';
 import { MAX_ACCA_LEGS } from './math.js';
 
 const objectId = z.string().refine((v) => Types.ObjectId.isValid(v), 'invalid id');
-const leg = z.object({ marketId: objectId, selectionId: z.string().min(1).max(60), odds: z.number().int().min(101).max(10_000) }).strict();
+const leg = z
+  .object({
+    marketId: objectId,
+    selectionId: z.string().min(1).max(60),
+    odds: z.number().int().min(101).max(10_000),
+    /** Fancy markets: the x.5 line (run) the user saw on screen. */
+    lineX10: z.number().int().min(0).max(100_000).optional(),
+  })
+  .strict();
 
 /**
  * Accepts the single-bet shape from the spec ({ marketId, selectionId, odds, stake, idempotencyKey })
@@ -18,7 +26,13 @@ export const placeBetSchema = z
   .transform((v) =>
     'legs' in v
       ? v
-      : { legs: [{ marketId: v.marketId, selectionId: v.selectionId, odds: v.odds }], stake: v.stake, side: v.side, idempotencyKey: v.idempotencyKey, acceptBetterOdds: v.acceptBetterOdds },
+      : {
+          legs: [{ marketId: v.marketId, selectionId: v.selectionId, odds: v.odds, ...(v.lineX10 === undefined ? {} : { lineX10: v.lineX10 }) }],
+          stake: v.stake,
+          side: v.side,
+          idempotencyKey: v.idempotencyKey,
+          acceptBetterOdds: v.acceptBetterOdds,
+        },
   );
 
 export const listBetsQuery = z
@@ -36,6 +50,8 @@ export const pnlQuery = z
   .refine((v) => !v.from || !v.to || v.from <= v.to, 'from must be before to');
 
 export const positionsQuery = z.object({ matchId: objectId }).strict();
+
+export const runPositionQuery = z.object({ marketId: objectId }).strict();
 
 export const cashoutSchema = z.object({ quoteToken: z.string().min(20).max(1000) }).strict();
 

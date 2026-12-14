@@ -10,6 +10,8 @@ import { setReopenScheduler } from './modules/markets/engine.js';
 import { bullmqReopenScheduler } from './workers/markets.worker.js';
 import { bullmqAcceptanceScheduler } from './workers/bets.worker.js';
 import { setAcceptanceScheduler } from './modules/bets/placement.service.js';
+import { setWhatsAppEnqueuer } from './modules/whatsapp/whatsapp.service.js';
+import { bullmqWhatsAppEnqueuer } from './workers/whatsapp.worker.js';
 
 async function main(): Promise<void> {
   await connectMongo(env.MONGO_URI);
@@ -19,6 +21,8 @@ async function main(): Promise<void> {
   setReopenScheduler(bullmqReopenScheduler);
   // In-play bets placed through the API get their delayed acceptance job queued here.
   setAcceptanceScheduler(bullmqAcceptanceScheduler);
+  // Sign-in alerts and link confirmations from the API are sent by the worker's WhatsApp queue.
+  setWhatsAppEnqueuer(bullmqWhatsAppEnqueuer);
 
   const app = createApp();
   const server = createServer(app);

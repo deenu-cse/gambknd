@@ -52,7 +52,9 @@ async function finish(ctx: Awaited<ReturnType<typeof preMatch>>) {
 const market = async (matchId: string, key: string): Promise<IMarket> => (await Market.findOne({ matchId, key }).lean())!;
 async function back(agent: request.Agent, m: IMarket, selectionId: string, stake: number) {
   const sel = m.selections.find((s) => s.id === selectionId)!;
-  return (await agent.post('/api/bets').send({ marketId: m._id.toString(), selectionId, odds: sel.odds, stake, idempotencyKey: randomUUID() }).expect(201)).body.data as { id: string; potentialReturn: number };
+  // Like the app: a session bet carries the run on screen.
+  const line = sel.lineX10 === null || sel.lineX10 === undefined ? {} : { lineX10: sel.lineX10 };
+  return (await agent.post('/api/bets').send({ marketId: m._id.toString(), selectionId, odds: sel.odds, ...line, stake, idempotencyKey: randomUUID() }).expect(201)).body.data as { id: string; potentialReturn: number };
 }
 const wallet = async (agent: request.Agent) => (await agent.get('/api/wallet').expect(200)).body.data as { balance: number; locked: number; available: number; lifetimeStaked: number; lifetimeWon: number; netPnl: number };
 

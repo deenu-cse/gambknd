@@ -14,6 +14,7 @@ export function createBetsRouter(): Router {
   r.post('/', placeLimiter, validateBody(placeBetSchema), c.place);
   r.get('/', c.list);
   r.get('/positions', c.positions);
+  r.get('/run-position', c.runPositionView);
   r.get('/pnl', c.pnl);
   r.get('/:id', c.getOne);
   r.get('/:id/cashout-quote', cashoutLimiter, c.quote);

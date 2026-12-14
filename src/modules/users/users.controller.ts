@@ -11,6 +11,7 @@ import type {
   takeBreakSchema,
   updatePreferencesSchema,
   updateProfileSchema,
+  whatsappPrefsSchema,
 } from './users.schema.js';
 
 export async function getMe(req: Request, res: Response): Promise<void> {
@@ -53,4 +54,21 @@ export async function getSessions(req: Request, res: Response): Promise<void> {
 export async function deleteSession(req: Request, res: Response): Promise<void> {
   await revokeOwnSession(authOf(req).userId, String(req.params.id));
   sendOk(res, { revoked: true });
+}
+
+export async function postWhatsAppStart(req: Request, res: Response): Promise<void> {
+  sendOk(res, await users.startWhatsAppLink(authOf(req).userId, (req.body as { phone: string }).phone));
+}
+
+export async function postWhatsAppVerify(req: Request, res: Response): Promise<void> {
+  const { phone, code } = req.body as { phone: string; code: string };
+  sendOk(res, await users.verifyWhatsAppLink(authOf(req).userId, phone, code));
+}
+
+export async function patchWhatsApp(req: Request, res: Response): Promise<void> {
+  sendOk(res, await users.updateWhatsAppPrefs(authOf(req).userId, req.body as z.infer<typeof whatsappPrefsSchema>));
+}
+
+export async function deleteWhatsApp(req: Request, res: Response): Promise<void> {
+  sendOk(res, await users.unlinkWhatsApp(authOf(req).userId));
 }

@@ -9,6 +9,8 @@ import { listActiveSessions, revokeAllSessions, revokeSession, rotateRefreshToke
 import { COOKIE_NAMES, REFRESH_COOKIE_PATH } from './tokens.js';
 import { RefreshToken } from './session.model.js';
 import { sha256 } from '../../utils/crypto.js';
+import type { WhatsappSignupInput } from './auth.schema.js';
+import { completeWhatsAppSignup, startWhatsAppLogin, verifyWhatsAppLogin } from './whatsappLogin.js';
 
 function baseCookie(): CookieOptions {
   return {
@@ -74,6 +76,30 @@ export function makeAuthController(realm: Realm) {
       const result = await auth.loginWithGoogle(idToken, clientInfo(req));
       setAuthCookies(res, realm, result.tokens);
       sendOk(res, sessionBody(result));
+    },
+
+    whatsappStart: async (req: Request, res: Response): Promise<void> => {
+      if (realm !== 'user') throw AppError.notFound('Route');
+      sendOk(res, await startWhatsAppLogin((req.body as { phone: string }).phone));
+    },
+
+    whatsappVerify: async (req: Request, res: Response): Promise<void> => {
+      if (realm !== 'user') throw AppError.notFound('Route');
+      const { phone, code } = req.body as { phone: string; code: string };
+      const out = await verifyWhatsAppLogin(phone, code, clientInfo(req));
+      if (out.kind === 'signup') {
+        sendOk(res, { needsSignup: true, signupToken: out.signupToken, phone: out.phone });
+        return;
+      }
+      setAuthCookies(res, realm, out.result.tokens);
+      sendOk(res, { needsSignup: false, ...sessionBody(out.result) });
+    },
+
+    whatsappSignup: async (req: Request, res: Response): Promise<void> => {
+      if (realm !== 'user') throw AppError.notFound('Route');
+      const result = await completeWhatsAppSignup(req.body as WhatsappSignupInput, clientInfo(req));
+      setAuthCookies(res, realm, result.tokens);
+      sendCreated(res, sessionBody(result));
     },
 
     refresh: async (req: Request, res: Response): Promise<void> => {

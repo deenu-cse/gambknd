@@ -14,7 +14,8 @@ const reason = z.string().trim().min(5, 'Give a reason (at least 5 characters)')
 export const settleSchema = z
   .object({ winningSelectionIds: z.array(z.string().min(1).max(60)).min(1).max(40).optional(), void: z.boolean().optional(), settledValue: z.number().int().nullable().optional(), reason })
   .strict()
-  .refine((v) => v.void === true || (v.winningSelectionIds?.length ?? 0) > 0, 'Choose winners or void');
+  // Sessions settle from the final number alone (bets sit at many runs); other markets name winners.
+  .refine((v) => v.void === true || (v.winningSelectionIds?.length ?? 0) > 0 || (v.settledValue !== undefined && v.settledValue !== null), 'Choose winners, enter the final number, or void');
 export const voidSchema = z.object({ reason }).strict();
 
 const actor = (req: Request) => {

@@ -4,6 +4,7 @@ import { logger } from '../../config/logger.js';
 import { publish } from '../../realtime/bus.js';
 import { AppError } from '../../utils/errors.js';
 import { reevaluateMatch } from '../markets/engine.js';
+import { isFancy } from '../markets/fancy.js';
 import { bookBet, getBook } from '../markets/liability.js';
 import { Market } from '../markets/market.model.js';
 import { Match } from '../matches/match.model.js';
@@ -17,7 +18,7 @@ import { Bet, riskOf, sideOf, type BetSide, type IBet } from './bet.model.js';
 import { notify, tokens } from '../notifications/notifications.service.js';
 import { toAdminBetView, toBetView, type BetView } from './bet.views.js';
 import { comboOdds, layLiability, potentialReturn } from './math.js';
-import { checkLiability, checkResponsiblePlay, currentOdds, isWorse, marketBlock, resolveLegs, stakeBounds, type LegRequest } from './validation.js';
+import { checkLiability, checkResponsiblePlay, currentOdds, isWorse, marketBlock, offeredLine, resolveLegs, stakeBounds, type LegRequest } from './validation.js';
 
 export interface PlaceBetInput {
   legs: LegRequest[];
@@ -46,7 +47,10 @@ function sameRequest(bet: IBet, input: PlaceBetInput): boolean {
     bet.stake === input.stake &&
     sideOf(bet) === (input.side ?? 'BACK') &&
     bet.legs.length === input.legs.length &&
-    bet.legs.every((l, i) => l.marketId.toString() === input.legs[i]?.marketId && l.selectionId === input.legs[i]?.selectionId)
+    bet.legs.every((l, i) => {
+      const leg = input.legs[i];
+      return l.marketId.toString() === leg?.marketId && l.selectionId === leg.selectionId && (leg.lineX10 === undefined || leg.lineX10 === l.lineX10);
+    })
   );
 }
 
@@ -127,7 +131,7 @@ export async function placeBet(ctx: ClientCtx, input: PlaceBetInput): Promise<{ 
               marketName: l.market.name,
               selectionName: l.selection.name,
               matchTitle: l.match.title,
-              lineX10: l.market.lineX10,
+              lineX10: l.lineX10,
               odds: l.odds,
               requestedOdds: l.requestedOdds,
               marketVersion: l.market.version,
@@ -185,6 +189,8 @@ async function delayedRejection(bet: IBet): Promise<{ reason: string; odds: numb
     const current = sel && sel.status === 'ACTIVE' ? currentOdds(market, sel, sideOf(bet)) : null;
     if (!sel || current === null) return { reason: 'SELECTION_INACTIVE', odds };
     if (isWorse(current, leg.odds, sideOf(bet))) return { reason: 'ODDS_CHANGED', odds };
+    // A fancy line that moved during the delay is a new price, like a moved odds.
+    if (isFancy(market.type) && leg.lineX10 !== null && offeredLine(market, sel) !== leg.lineX10) return { reason: 'ODDS_CHANGED', odds };
     odds.push(leg.odds);
   }
   return null;

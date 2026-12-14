@@ -4,7 +4,8 @@ import type { MarketSpec } from '../types.js';
 import type { PricingContext } from './context.js';
 import { battingTeamFor, ordinal, OVER_UNDER, teamName, twoWay, YES_NO, type MarketDefinition, type MarketLike } from './definition.js';
 
-const SESSIONS: Record<MatchFormat, number[]> = { T10: [3, 6], T20: [6, 10, 15, 20], ODI: [10, 20, 30, 40, 50], TEST: [] };
+/** Session end overs offered per format: every five overs in a one-day game, the usual exchange set in T20. */
+const SESSIONS: Record<MatchFormat, number[]> = { T10: [3, 6], T20: [6, 10, 15, 20], ODI: [10, 15, 20, 25, 30, 35, 40, 45, 50], TEST: [] };
 
 /** Innings state now, or a fresh innings when it hasn't started. */
 function stateFor(ctx: PricingContext, innings: number): InningsState | null {
@@ -77,13 +78,14 @@ export const totalsDefinition: MarketDefinition = {
           sortOrder: 20 + n * 10 + k,
         });
       }
-      // Next-over market: between overs of an innings in progress only.
+      // "Only Nth over": the next over not yet started, offered from the start of the over before it
+      // (or between overs), and closed the moment its first ball is bowled.
       const inn = ctx.inningsOf(n);
       const last = ctx.lastBall;
-      if (bbb && inn && team && inn.balls % 6 === 0 && inn.balls < s.allottedBalls && s.wicketsLost < 10) {
-        const over = inn.balls / 6;
+      if (bbb && inn && team && s.wicketsLost < 10) {
+        const over = Math.ceil(inn.balls / 6);
         const overStarted = last?.innings === n && last.over >= over;
-        if (!overStarted) {
+        if (!overStarted && over * 6 < s.allottedBalls) {
           out.push({
             key: `NEXT_OVER_RUNS:${n}:${over}`,
             type: 'NEXT_OVER_RUNS',
@@ -91,7 +93,7 @@ export const totalsDefinition: MarketDefinition = {
             group: 'OVER',
             params: { innings: n, over, teamKey: team },
             inPlay: true,
-            lineX10: lineNear(runsBetween(s, inn.balls + 6)),
+            lineX10: lineNear(runsBetween({ ...s, ballsBowled: Math.max(s.ballsBowled, over * 6) }, over * 6 + 6)),
             selections: [...OVER_UNDER],
             sortOrder: 5,
           });
@@ -120,6 +122,11 @@ export const totalsDefinition: MarketDefinition = {
     return twoWay(probOver(mean, runsSd(6), m.lineX10));
   },
 
+  banked(m, ctx) {
+    // Runs in one over start from nothing; totals and sessions count from the score now.
+    return m.type === 'NEXT_OVER_RUNS' ? 0 : (ctx.inningsOf(m.params.innings ?? 1)?.runs ?? 0);
+  },
+
   shouldClose(m, ctx) {
     const n = m.params.innings ?? 1;
     const inn = ctx.inningsOf(n);
@@ -130,9 +137,9 @@ export const totalsDefinition: MarketDefinition = {
       const last = ctx.lastBall;
       return inn.balls > over * 6 || (last?.innings === n && last.over >= over);
     }
-    if (m.type === 'SESSION_RUNS' && inn.balls >= ((m.params.overs ?? 0) - 1) * 6) return true;
-    // Line already passed: the "over"/"yes" side has won, nothing left to price.
-    return inn.runs * 10 > m.lineX10;
+    // A session stops trading when its last over starts. Its runs move with the score, so a
+    // big hit past the old line just re-centres them on the next pass.
+    return m.type === 'SESSION_RUNS' && inn.balls >= ((m.params.overs ?? 0) - 1) * 6;
   },
 };
 

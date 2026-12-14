@@ -23,6 +23,11 @@ export interface MarketDefinition {
   specs(ctx: PricingContext): MarketSpec[];
   price(m: MarketLike, ctx: PricingContext): Record<string, number> | null;
   shouldClose(m: MarketLike, ctx: PricingContext): boolean;
+  /**
+   * Fancy markets: the number already reached (runs so far, a batter's runs…). Session lines never
+   * go below it, so No can still win. Omitted means 0.
+   */
+  banked?(m: MarketLike, ctx: PricingContext): number;
 }
 
 export function teamName(ctx: PricingContext, key: string | null | undefined): string {

@@ -11,6 +11,8 @@ export interface SelectionView {
   status: IMarket['selections'][number]['status'];
   teamKey: string | null;
   playerId: string | null;
+  /** Fancy markets: the x.5 line this side is offered at (No and Yes sit one run apart). */
+  lineX10: number | null;
 }
 
 /** What users see. No fair probabilities, margins or liability. */
@@ -59,7 +61,7 @@ export function toMarketView(m: IMarket): MarketView {
     inPlay: m.inPlay,
     line: m.lineX10 === null ? null : (m.lineX10 / 10).toFixed(1),
     lineX10: m.lineX10,
-    selections: m.selections.map((s) => ({ id: s.id, name: s.name, odds: s.odds, layOdds: layOdds(m, s), status: s.status, teamKey: s.teamKey, playerId: s.playerId })),
+    selections: m.selections.map((s) => ({ id: s.id, name: s.name, odds: s.odds, layOdds: layOdds(m, s), status: s.status, teamKey: s.teamKey, playerId: s.playerId, lineX10: s.lineX10 ?? null })),
     betDelayMs: m.betDelayMs,
     minStake: m.minStake,
     maxStake: m.maxStake,

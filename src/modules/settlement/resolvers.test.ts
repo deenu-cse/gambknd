@@ -69,11 +69,12 @@ describe('innings totals (real captures)', () => {
     expect(resolveMarket(mk('INNINGS_TOTAL', { innings: 1 }, 1005), m, [])!.winningSelectionIds).toEqual(['under']);
     expect(resolveMarket(mk('INNINGS_TOTAL', { innings: 2 }, 905), m, [])).toMatchObject({ winningSelectionIds: ['over'], settledValue: 99 });
   });
-  it('voids a rain-shortened innings unless the line was already passed', () => {
+  it('a rain-shortened innings only decides the run lines its score already passed', () => {
     const m = real(2); // Bulgaria W 39/8 in 12 of 20 overs (DLS reduced)
     expect(completedNaturally(m.innings[0]!, m)).toBe(false);
-    expect(resolveMarket(mk('INNINGS_TOTAL', { innings: 1 }, 605), m, [])?.isVoid).toBe(true);
-    expect(resolveMarket(mk('INNINGS_TOTAL', { innings: 1 }, 305), m, [])!.winningSelectionIds).toEqual(['over']);
+    // 39 is a floor: bets at runs above it are void at settlement, bets below it are decided.
+    expect(resolveMarket(mk('INNINGS_TOTAL', { innings: 1 }, 605), m, [])).toMatchObject({ isVoid: false, atLeast: true, settledValue: 39, winningSelectionIds: [] });
+    expect(resolveMarket(mk('INNINGS_TOTAL', { innings: 1 }, 305), m, [])).toMatchObject({ atLeast: true, settledValue: 39, winningSelectionIds: ['over'] });
   });
   it('recognises reduced-overs games as complete', () => {
     const m = real(3); // "- 15 overs game": Romania W 75/5 in 15

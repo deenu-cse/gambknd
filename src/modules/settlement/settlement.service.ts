@@ -10,6 +10,7 @@ import { toAdminBetView, toBetView } from '../bets/bet.views.js';
 import { settleLay, settleLegs, type LegResult } from '../bets/math.js';
 import { acceptPendingBet } from '../bets/placement.service.js';
 import { recordSettlement } from '../leaderboard/leaderboard.service.js';
+import { fancyLegWins, isFancy, isHighSide, isLowSide } from '../markets/fancy.js';
 import { bookBet } from '../markets/liability.js';
 import { Market, type IMarket, type ISelection, type MarketResult } from '../markets/market.model.js';
 import { toMarketView } from '../markets/market.views.js';
@@ -23,6 +24,15 @@ function legOutcome(leg: IBet['legs'][number], market: IMarket | undefined): { r
   const r = market?.result;
   if (!r || (market.status !== 'SETTLED' && market.status !== 'VOID')) return { result: 'PENDING', ways: null };
   if (r.isVoid || r.voidSelectionIds.includes(leg.selectionId)) return { result: 'VOID', ways: null };
+  // Fancy lines move, so each leg is judged at its own run against the final number.
+  // typeof, not !== null: lean reads of older documents can leave either field undefined.
+  if (isFancy(market.type) && typeof r.settledValue === 'number' && typeof leg.lineX10 === 'number') {
+    const won = fancyLegWins(leg.selectionId, leg.lineX10, r.settledValue);
+    if (won !== null) {
+      if (r.atLeast && leg.lineX10 > r.settledValue * 10) return { result: 'VOID', ways: null };
+      return { result: won ? 'WON' : 'LOST', ways: null };
+    }
+  }
   if (!r.winningSelectionIds.includes(leg.selectionId)) return { result: 'LOST', ways: null };
   return r.deadHeatWays > 1 ? { result: 'DEAD_HEAT', ways: r.deadHeatWays } : { result: 'WON', ways: null };
 }
@@ -202,8 +212,17 @@ export async function manualSettle(actor: AuditActor, marketId: string, input: M
   return settleMarket(marketId, result, actor, input.reason);
 }
 
-export function buildManualResult(m: Pick<IMarket, 'selections'>, input: ManualSettleInput): MarketResult {
+export function buildManualResult(m: Pick<IMarket, 'selections' | 'type' | 'lineX10'>, input: ManualSettleInput): MarketResult {
   if (input.void) return { winningSelectionIds: [], deadHeatWays: 1, isVoid: true, reason: input.reason, settledValue: null, voidSelectionIds: [] };
+  if (isFancy(m.type)) {
+    // Bets on a session sit at many different runs; only the final number can settle them all.
+    const value = input.settledValue;
+    if (value === undefined || value === null || !Number.isInteger(value) || value < 0) throw AppError.badRequest('Enter the final number (runs) for this session, or void it');
+    const hi = m.selections.find((s) => isHighSide(s.id))?.id;
+    const lo = m.selections.find((s) => isLowSide(s.id))?.id;
+    if (!hi || !lo || m.lineX10 === null) throw AppError.badRequest('This session has no line to settle against');
+    return { winningSelectionIds: [value * 10 > m.lineX10 ? hi : lo], deadHeatWays: 1, isVoid: false, reason: input.reason, settledValue: value, voidSelectionIds: [] };
+  }
   const ids = input.winningSelectionIds ?? [];
   if (ids.length === 0) throw AppError.badRequest('Pick at least one winning selection, or void the market');
   const known = new Set(m.selections.map((s) => s.id));
