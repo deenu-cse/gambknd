@@ -26,7 +26,10 @@ async function load(id: string): Promise<IMarket> {
 }
 
 export async function listMatchMarkets(matchId: string): Promise<MarketView[]> {
-  const rows = await Market.find({ matchId: oid(matchId, 'Match'), status: { $ne: 'PENDING' } }).sort({ sortOrder: 1, createdAt: 1 }).lean();
+  const matchObjectId = oid(matchId, 'Match');
+  const visibleMatch = await Match.exists({ _id: matchObjectId, visible: { $ne: false } });
+  if (!visibleMatch) throw AppError.notFound('Match');
+  const rows = await Market.find({ matchId: matchObjectId, status: { $ne: 'PENDING' } }).sort({ sortOrder: 1, createdAt: 1 }).lean();
   return rows.map(toMarketView);
 }
 
@@ -41,7 +44,7 @@ export async function listFeatured(limit: number): Promise<Array<{ match: MatchS
   const { providerMode } = await getSettings();
   // Real fixtures don't update in replay mode, so bets on them could never settle.
   const source = providerMode === 'replay' ? { source: 'replay' } : activeFeedFilter();
-  const matches = await Match.find({ bettingEnabled: true, status: { $in: ['LIVE', 'INNINGS_BREAK', 'TOSS', 'UPCOMING'] }, ...source })
+  const matches = await Match.find({ bettingEnabled: true, visible: { $ne: false }, status: { $in: ['LIVE', 'INNINGS_BREAK', 'TOSS', 'UPCOMING'] }, ...source })
     .sort({ featured: -1, status: 1, startTime: 1 })
     .limit(limit * 2)
     .select('-squads')

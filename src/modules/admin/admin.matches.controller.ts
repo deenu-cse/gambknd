@@ -26,7 +26,7 @@ export const createReplaySchema = z
   })
   .strict();
 export const replaySpeedSchema = z.object({ intervalMs: z.number().int().min(250).max(60_000) }).strict();
-export const matchPatchSchema = z.object({ bettingEnabled: z.boolean().optional(), featured: z.boolean().optional(), reason: z.string().trim().min(3).max(300) }).strict();
+export const matchPatchSchema = z.object({ bettingEnabled: z.boolean().optional(), featured: z.boolean().optional(), visible: z.boolean().optional(), reason: z.string().trim().min(3).max(300) }).strict();
 
 const ACTIONS: readonly ReplayAction[] = ['start', 'pause', 'rain', 'resume', 'abandon', 'finish', 'outage_on', 'outage_off'];
 
@@ -83,14 +83,15 @@ export async function patchMatch(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
   if (!Types.ObjectId.isValid(id)) throw AppError.notFound('Match');
   const { reason, ...patch } = req.body as z.infer<typeof matchPatchSchema>;
-  const before = await Match.findById(id).select('bettingEnabled featured').lean();
+  const before = await Match.findById(id).select('bettingEnabled featured visible').lean();
   if (!before) throw AppError.notFound('Match');
-  await Match.updateOne({ _id: id }, { $set: patch });
+  const nextPatch = { ...patch, ...(patch.visible === false ? { bettingEnabled: false } : {}) };
+  await Match.updateOne({ _id: id }, { $set: nextPatch });
   await invalidateLiveView(id);
   // Betting switched on/off: markets follow immediately (BETTING_DISABLED suspension).
-  if (patch.bettingEnabled !== undefined) await reevaluateMatch(id);
-  await recordAudit(actor(req), { action: 'match.update', targetType: 'match', targetId: id, reason, before: { bettingEnabled: before.bettingEnabled, featured: before.featured }, after: patch });
-  sendOk(res, { id, ...patch });
+  if (nextPatch.bettingEnabled !== undefined) await reevaluateMatch(id);
+  await recordAudit(actor(req), { action: 'match.update', targetType: 'match', targetId: id, reason, before: { bettingEnabled: before.bettingEnabled, featured: before.featured, visible: before.visible !== false }, after: nextPatch });
+  sendOk(res, { id, ...nextPatch });
 }
 
 /** Pull the latest state from the provider now (costs one or two hits in live mode). */

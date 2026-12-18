@@ -22,6 +22,7 @@ export const adminAdjustmentSchema = z
     /** Minor units. 1 token = 100. */
     amount: z.number().int().positive(),
     reason: z.string().trim().min(5, 'Give a reason (at least 5 characters)').max(500),
+    reference: z.string().trim().min(2, 'Enter a reference').max(120),
     idempotencyKey: z.string().uuid('idempotencyKey must be a UUID'),
   })
   .strict();

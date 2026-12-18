@@ -2,6 +2,8 @@ import { Schema, model, type Types } from 'mongoose';
 
 export const TOKEN_REQUEST_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'] as const;
 export type TokenRequestStatus = (typeof TOKEN_REQUEST_STATUSES)[number];
+export const TOKEN_PAYMENT_METHODS = ['QR', 'UPI', 'BANK'] as const;
+export type TokenPaymentMethod = (typeof TOKEN_PAYMENT_METHODS)[number];
 
 /**
  * A player asking for play tokens after paying by QR. The payment screenshot is stored separately
@@ -13,6 +15,9 @@ export interface ITokenRequest {
   /** Minor units. */
   amount: number;
   note: string;
+  paymentMethod: TokenPaymentMethod;
+  utr: string | null;
+  utrNormalized: string | null;
   status: TokenRequestStatus;
   decidedBy: Types.ObjectId | null;
   decidedAt: Date | null;
@@ -31,6 +36,9 @@ const schema = new Schema<ITokenRequest>(
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     amount: { type: Number, required: true, min: 1 },
     note: { type: String, default: '', maxlength: 300 },
+    paymentMethod: { type: String, enum: TOKEN_PAYMENT_METHODS, required: true },
+    utr: { type: String, default: null, maxlength: 40 },
+    utrNormalized: { type: String, default: null, maxlength: 40 },
     status: { type: String, enum: TOKEN_REQUEST_STATUSES, default: 'PENDING' },
     decidedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     decidedAt: { type: Date, default: null },
@@ -45,6 +53,7 @@ const schema = new Schema<ITokenRequest>(
 
 schema.index({ userId: 1, _id: -1 });
 schema.index({ status: 1, _id: -1 });
+schema.index({ utrNormalized: 1 }, { unique: true, partialFilterExpression: { utrNormalized: { $type: 'string' } }, name: 'unique_payment_utr' });
 // One open request per player; the service checks first, this catches two at once.
 schema.index({ userId: 1 }, { unique: true, partialFilterExpression: { status: 'PENDING' }, name: 'one_pending_per_user' });
 

@@ -22,6 +22,7 @@ export const adminCreateUserSchema = z
     name: z.string().trim().min(2, 'Name is too short').max(60),
     email: emailSchema,
     password: passwordSchema,
+    reference: z.string().trim().min(2, 'Enter who referred this user or another reference').max(120),
     /** Only a superadmin can create another admin. */
     role: z.enum(['user', 'admin']).default('user'),
   })
@@ -113,6 +114,8 @@ export const settingsPatchSchema = z
       .transform((s) => s.replace(/[\s()+-]/g, ''))
       .pipe(z.string().regex(/^(\d{8,15})?$/, 'Use 8 to 15 digits with the country code, or leave it empty'))
       .optional(),
+    paymentUpiId: z.string().trim().max(100).optional(),
+    paymentBankDetails: z.string().trim().max(1000).optional(),
     reason,
   })
   .strict();

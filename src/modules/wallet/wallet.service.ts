@@ -177,6 +177,7 @@ export interface AdminAdjustmentInput {
   direction: 'credit' | 'debit';
   amount: number;
   reason: string;
+  reference: string;
   idempotencyKey: string;
 }
 
@@ -205,7 +206,7 @@ export async function adminAdjust(actor: AuditActor & { id: string }, input: Adm
         type,
         idempotencyKey: `admin:${actor.id}:${input.idempotencyKey}`,
         ref: { type: 'admin_action', id: input.idempotencyKey },
-        meta: { reason: input.reason, actorId: actor.id },
+        meta: { reason: input.reason, reference: input.reference, actorId: actor.id },
       },
       session,
     );
@@ -218,7 +219,7 @@ export async function adminAdjust(actor: AuditActor & { id: string }, input: Adm
           targetId: input.targetUserId,
           reason: input.reason,
           before: { balance: before.balance, locked: before.lockedBalance },
-          after: { amount: input.amount, txnId: r.txnId },
+          after: { amount: input.amount, txnId: r.txnId, reference: input.reference },
         },
         session,
       );

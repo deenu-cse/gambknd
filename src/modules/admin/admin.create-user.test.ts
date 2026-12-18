@@ -34,8 +34,8 @@ describe('admin creates a user', () => {
   it('refuses a taken email, a weak password and a missing name', async () => {
     const { agent } = await staffAgent();
     const email = uniqueEmail('dupe');
-    await agent.post('/api/admin/users').send({ name: 'First', email, password: NEW_PASSWORD }).expect(201);
-    const dupe = await agent.post('/api/admin/users').send({ name: 'Second', email, password: NEW_PASSWORD }).expect(409);
+    await agent.post('/api/admin/users').send({ name: 'First', email, password: NEW_PASSWORD, reference: 'Referral' }).expect(201);
+    const dupe = await agent.post('/api/admin/users').send({ name: 'Second', email, password: NEW_PASSWORD, reference: 'Referral' }).expect(409);
     expect(dupe.body.error.code).toBe('EMAIL_TAKEN');
     await agent.post('/api/admin/users').send({ name: 'Weak', email: uniqueEmail('weak'), password: 'short' }).expect(400);
     await agent.post('/api/admin/users').send({ name: '', email: uniqueEmail('noname'), password: NEW_PASSWORD }).expect(400);
@@ -43,11 +43,11 @@ describe('admin creates a user', () => {
 
   it('lets only a superadmin create an admin, who gets no wallet', async () => {
     const admin = await staffAgent('admin');
-    await admin.agent.post('/api/admin/users').send({ name: 'New Admin', email: uniqueEmail('na'), password: NEW_PASSWORD, role: 'admin' }).expect(403);
+    await admin.agent.post('/api/admin/users').send({ name: 'New Admin', email: uniqueEmail('na'), password: NEW_PASSWORD, role: 'admin', reference: 'Referral' }).expect(403);
 
     const superadmin = await staffAgent('superadmin');
     const email = uniqueEmail('na');
-    const res = await superadmin.agent.post('/api/admin/users').send({ name: 'New Admin', email, password: NEW_PASSWORD, role: 'admin' }).expect(201);
+    const res = await superadmin.agent.post('/api/admin/users').send({ name: 'New Admin', email, password: NEW_PASSWORD, role: 'admin', reference: 'Referral' }).expect(201);
     expect(res.body.data.user.role).toBe('admin');
     expect(res.body.data.wallet).toBeNull();
     expect(await Wallet.exists({ userId: (await User.findOne({ email }).lean())!._id })).toBeNull();

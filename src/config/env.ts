@@ -41,7 +41,7 @@ const envSchema = z.object({
   TOTP_ENC_KEY: z.string().regex(/^[0-9a-fA-F]{64}$/, 'must be 64 hex chars (32 bytes)'),
 
   // ── Cricket data provider (docs/API_CONTRACT.md) ──
-  CRICKET_PROVIDER: z.enum(['live', 'replay']).default('replay'),
+  CRICKET_PROVIDER: z.enum(['live', 'replay']).default('live'),
   CRICAPI_KEY: z.string().optional(),
   CRICAPI_BASE_URL: z.string().url().default('https://api.cricapi.com/v1'),
   CRICAPI_DAILY_HIT_LIMIT: z.coerce.number().int().min(1).default(100),

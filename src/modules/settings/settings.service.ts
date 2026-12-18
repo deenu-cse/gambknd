@@ -45,6 +45,8 @@ function toPlain(doc: ISettings & { defaultMarginsBps: unknown }): PlatformSetti
     shadingMaxBoostBps: doc.shadingMaxBoostBps ?? DEFAULT_SETTINGS.shadingMaxBoostBps,
     maintenance: { enabled: doc.maintenance.enabled, message: doc.maintenance.message },
     supportWhatsapp: doc.supportWhatsapp ?? '',
+    paymentUpiId: doc.paymentUpiId ?? '',
+    paymentBankDetails: doc.paymentBankDetails ?? '',
     paymentQrConfigured: Boolean(doc.paymentQrConfigured ?? doc.paymentQrImage),
     providerMode: doc.providerMode,
     whatsapp: whatsappOf(doc.whatsapp),
@@ -94,16 +96,25 @@ export async function getSettings(session?: ClientSession): Promise<PlatformSett
     }
   }
   if (!doc) throw new Error('settings singleton missing');
+  // A database created before provider mode was selected has updatedBy=null. Honor a live
+  // deployment setting for that untouched default, while preserving an explicit admin choice.
+  if (doc.providerMode === 'replay' && env.CRICKET_PROVIDER === 'live' && !doc.updatedBy) {
+    doc = await Settings.findOneAndUpdate(
+      { _id: 'global', providerMode: 'replay', updatedBy: null },
+      { $set: { providerMode: 'live' } },
+      { new: true, lean: true },
+    ).select('-paymentQrImage') ?? doc;
+  }
   const value = toPlain(doc);
   cache = { value, at: Date.now() };
   return value;
 }
 
 /** Reads the larger QR image only for the settings screen or token request flow. */
-export async function getPaymentQrImage(): Promise<{ imageDataUrl: string | null }> {
+export async function getPaymentQrImage(): Promise<{ imageDataUrl: string | null; upiId: string; bankDetails: string }> {
   await getSettings();
-  const doc = await Settings.findById('global').select('paymentQrImage').lean();
-  return { imageDataUrl: doc?.paymentQrImage ?? null };
+  const doc = await Settings.findById('global').select('paymentQrImage paymentUpiId paymentBankDetails').lean();
+  return { imageDataUrl: doc?.paymentQrImage ?? null, upiId: doc?.paymentUpiId ?? '', bankDetails: doc?.paymentBankDetails ?? '' };
 }
 
 export type SettingsPatch = Partial<Omit<PlatformSettings, 'version' | 'updatedBy' | 'updatedAt' | 'paymentQrConfigured'>>;

@@ -204,6 +204,6 @@ export async function createUser(actor: AuditActor & { id: string }, input: Admi
       throw err;
     }
   }
-  await recordAudit(actor, { action: 'user.create', targetType: 'user', targetId: id, reason: 'Account created by staff', after: { role: input.role, email: input.email } });
+  await recordAudit(actor, { action: 'user.create', targetType: 'user', targetId: id, reason: 'Account created by staff', after: { role: input.role, email: input.email, reference: input.reference } });
   return getUserDetail(id);
 }

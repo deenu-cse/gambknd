@@ -3,8 +3,8 @@ import { FINISHED_STATUSES, IN_PROGRESS_STATUSES } from '../../providers/cricket
 import { AppError } from '../../utils/errors.js';
 import { Bet, OPEN_BET_STATUSES } from '../bets/bet.model.js';
 import { Market } from '../markets/market.model.js';
-import { Match } from '../matches/match.model.js';
-import { toLiveView, toSummary } from '../matches/match.views.js';
+import { BallEventModel, Match } from '../matches/match.model.js';
+import { toBallView, toLiveView, toSummary } from '../matches/match.views.js';
 import type { AdminMatchesQuery } from './admin.schema.js';
 
 const BUCKETS: Record<Exclude<AdminMatchesQuery['bucket'], 'all'>, readonly string[]> = {
@@ -61,6 +61,15 @@ export async function adminGetMatch(id: string) {
   if (!Types.ObjectId.isValid(id)) throw AppError.notFound('Match');
   const match = await Match.findById(id).select('-squads').lean();
   if (!match) throw AppError.notFound('Match');
-  const counts = await bookCounts([match._id]);
-  return { ...toLiveView(match), providerId: match.providerRef.id, ...counts(match._id) };
+  const [counts, balls] = await Promise.all([
+    bookCounts([match._id]),
+    BallEventModel.find({ matchId: match._id }).sort({ innings: -1, seq: -1 }).limit(12).lean(),
+  ]);
+  return {
+    ...toLiveView(match),
+    providerId: match.providerRef.id,
+    ...counts(match._id),
+    scorecard: match.innings,
+    commentary: balls.map(toBallView).reverse(),
+  };
 }

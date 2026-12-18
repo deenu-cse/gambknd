@@ -184,7 +184,7 @@ describe('admin replay controls', () => {
     await admin.post(`/api/admin/replay/sessions/${sid}/speed`).send({ intervalMs: 500 }).expect(200);
     await admin.post(`/api/admin/replay/sessions/${sid}/explode`).set('X-Requested-With', 'fetch').expect(400);
     const health = await admin.get('/api/admin/system/provider').expect(200);
-    expect(health.body.data).toMatchObject({ providerMode: 'replay' });
+    expect(health.body.data).toMatchObject({ providerMode: 'live' });
     expect(health.body.data.budget.limit).toBeGreaterThan(0);
   });
 });

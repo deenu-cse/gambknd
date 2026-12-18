@@ -55,7 +55,7 @@ async function ensurePlayer(name: string, email: string, passwordHash: string, a
   if (existing) return { id: existing._id.toString(), email, name };
   const user = await provisionNewUser({ name, email, passwordHash, emailVerified: true });
   const id = user._id.toString();
-  await adminAdjust({ id: actor.id ?? '', role: actor.role, ip: null }, { targetUserId: id, direction: 'credit', amount: STARTING_CREDIT, reason: 'Demo starting balance', idempotencyKey: randomUUID() });
+  await adminAdjust({ id: actor.id ?? '', role: actor.role, ip: null }, { targetUserId: id, direction: 'credit', amount: STARTING_CREDIT, reason: 'Demo starting balance', reference: 'Demo seed', idempotencyKey: randomUUID() });
   // Joined weeks ago: the raw driver, because the ledger guard (rightly) refuses edits from app code.
   const joined = new Date(Date.now() - JOINED_DAYS_AGO * DAY_MS);
   await User.collection.updateOne({ _id: user._id }, { $set: { createdAt: joined } });
@@ -82,7 +82,7 @@ export async function seedOperations(people: People): Promise<void> {
   if (!first || !second || !fifth) return;
   await claimDailyBonus(first.id);
   await claimDailyBonus(second.id);
-  await adminAdjust({ id: people.actor.id ?? '', role: people.actor.role, ip: null }, { targetUserId: second.id, direction: 'credit', amount: 500_00, reason: 'Goodwill credit after a support ticket', idempotencyKey: randomUUID() });
+  await adminAdjust({ id: people.actor.id ?? '', role: people.actor.role, ip: null }, { targetUserId: second.id, direction: 'credit', amount: 500_00, reason: 'Goodwill credit after a support ticket', reference: 'Support ticket', idempotencyKey: randomUUID() });
   const open = await Bet.findOne({ status: 'ACCEPTED', userId: fifth.id }).lean();
   if (open) await adminVoidOpenBet(people.actor, open._id.toString(), 'Placed by mistake, confirmed with the player');
   const last = people.players.at(-1);

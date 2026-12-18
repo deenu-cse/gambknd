@@ -5,6 +5,7 @@ import { countPendingTokenRequests } from '../tokenRequests/tokenRequests.servic
 import { User } from '../users/user.model.js';
 import { LedgerEntry } from '../wallet/ledger.model.js';
 import { Wallet } from '../wallet/wallet.model.js';
+import { Withdrawal } from '../withdrawals/withdrawal.model.js';
 import { totalLiability } from './admin.risk.service.js';
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -47,11 +48,43 @@ function sumSince(pnl: Map<string, number>, from: Date): number {
   return total;
 }
 
+async function activityMetrics(today: Date, tomorrow: Date) {
+  const yesterday = new Date(today.getTime() - DAY_MS);
+  const ranges = {
+    today: { from: today, to: tomorrow },
+    yesterday: { from: yesterday, to: today },
+    d7: { from: new Date(today.getTime() - 6 * DAY_MS), to: tomorrow },
+    d30: { from: new Date(today.getTime() - 29 * DAY_MS), to: tomorrow },
+  };
+  const facets = (field: string) => Object.fromEntries(Object.entries(ranges).map(([name, range]) => [name, [
+    { $match: { [field]: { $gte: range.from, $lt: range.to } } },
+    { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: field === 'placedAt' ? '$stake' : '$amount' } } },
+  ]]));
+  const [bets, withdrawals] = await Promise.all([
+    Bet.aggregate<Record<string, Array<{ count: number; amount: number }>>>([
+      { $match: { placedAt: { $gte: ranges.d30.from, $lt: tomorrow }, status: { $ne: 'REJECTED' } } },
+      { $facet: facets('placedAt') },
+    ]),
+    Withdrawal.aggregate<Record<string, Array<{ count: number; amount: number }>>>([
+      { $match: { decidedAt: { $gte: ranges.d30.from, $lt: tomorrow }, status: 'APPROVED' } },
+      { $facet: facets('decidedAt') },
+    ]),
+  ]);
+  const betPeriods = bets[0] ?? {};
+  const withdrawalPeriods = withdrawals[0] ?? {};
+  const read = (rows: Array<{ count: number; amount: number }> | undefined) => ({ count: rows?.[0]?.count ?? 0, amount: rows?.[0]?.amount ?? 0 });
+  return Object.fromEntries(Object.keys(ranges).map((period) => [period, {
+    bets: read(betPeriods[period]),
+    withdrawals: read(withdrawalPeriods[period]),
+  }]));
+}
+
 export async function getOverview(now = new Date()) {
   const today = utcDayStart(now);
+  const tomorrow = new Date(today.getTime() + DAY_MS);
   const d7 = new Date(today.getTime() - 6 * DAY_MS);
   const d30 = new Date(today.getTime() - 29 * DAY_MS);
-  const [totalUsers, newToday, suspended, activeNow, circulation, staked, openBets, liability, pnl, pendingTokenRequests] = await Promise.all([
+  const [totalUsers, newToday, suspended, activeNow, circulation, staked, openBets, liability, pnl, pendingTokenRequests, activity] = await Promise.all([
     User.countDocuments({ role: 'user' }),
     User.countDocuments({ role: 'user', createdAt: { $gte: today } }),
     User.countDocuments({ status: 'suspended' }),
@@ -65,6 +98,7 @@ export async function getOverview(now = new Date()) {
     totalLiability(),
     housePnlByDay(d30),
     countPendingTokenRequests(),
+    activityMetrics(today, tomorrow),
   ]);
   return {
     users: { total: totalUsers, newToday, suspended, activeNow },
@@ -73,6 +107,7 @@ export async function getOverview(now = new Date()) {
     openBets,
     totalLiability: liability,
     pendingTokenRequests,
+    activity,
     housePnl: { today: sumSince(pnl, today), d7: sumSince(pnl, d7), d30: sumSince(pnl, d30) },
     generatedAt: now,
   };

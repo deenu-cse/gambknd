@@ -18,6 +18,8 @@ export interface TokenRequestView {
   id: string;
   amount: number;
   note: string;
+  paymentMethod: 'QR' | 'UPI' | 'BANK';
+  utr: string | null;
   status: TokenRequestStatus;
   reason: string | null;
   createdAt: Date;
@@ -35,8 +37,8 @@ export interface AdminTokenRequestView extends TokenRequestView {
 
 type TokenRequestRow = Omit<ITokenRequest, 'paymentProof'>;
 
-export function toTokenRequestView(r: Pick<ITokenRequest, '_id' | 'amount' | 'note' | 'status' | 'reason' | 'createdAt' | 'decidedAt' | 'paymentProofUploadedAt'>): TokenRequestView {
-  return { id: r._id.toString(), amount: r.amount, note: r.note, status: r.status, reason: r.reason, createdAt: r.createdAt, decidedAt: r.decidedAt, hasPaymentProof: Boolean(r.paymentProofUploadedAt) };
+export function toTokenRequestView(r: Pick<ITokenRequest, '_id' | 'amount' | 'note' | 'paymentMethod' | 'utr' | 'status' | 'reason' | 'createdAt' | 'decidedAt' | 'paymentProofUploadedAt'>): TokenRequestView {
+  return { id: r._id.toString(), amount: r.amount, note: r.note, paymentMethod: r.paymentMethod ?? 'QR', utr: r.utr ?? null, status: r.status, reason: r.reason, createdAt: r.createdAt, decidedAt: r.decidedAt, hasPaymentProof: Boolean(r.paymentProofUploadedAt) };
 }
 
 const PENDING_EXISTS = 'You already have a request waiting. Wait for the team to answer it, or cancel it first.';
@@ -80,18 +82,26 @@ export async function createTokenRequest(userId: string, input: CreateTokenReque
   if (await TokenRequest.exists({ userId: uid, status: 'PENDING' })) throw new AppError('CONFLICT', PENDING_EXISTS);
   const proof = decodeImageDataUrl(input.paymentProof);
   if (!proof) throw new AppError('VALIDATION_ERROR', 'Upload a valid payment screenshot');
+  const utrNormalized = input.utr.replace(/[^A-Z0-9]/g, '');
+  if (await TokenRequest.exists({ utrNormalized })) throw new AppError('CONFLICT', 'This UTR or payment reference has already been used');
   let doc: ITokenRequest;
   try {
     doc = (await TokenRequest.create({
       userId: uid,
       amount: input.amount,
       note: input.note,
+      paymentMethod: input.paymentMethod,
+      utr: input.utr,
+      utrNormalized,
       paymentProof: proof.buffer,
       paymentProofMimeType: proof.mimeType,
       paymentProofUploadedAt: new Date(),
     })).toObject();
   } catch (err) {
-    if ((err as { code?: number }).code === 11000) throw new AppError('CONFLICT', PENDING_EXISTS);
+    if ((err as { code?: number }).code === 11000) {
+      if ((err as { keyPattern?: Record<string, unknown> }).keyPattern?.utrNormalized) throw new AppError('CONFLICT', 'This UTR or payment reference has already been used');
+      throw new AppError('CONFLICT', PENDING_EXISTS);
+    }
     throw err;
   }
   await announce('created', doc);
@@ -103,7 +113,7 @@ export async function listMyTokenRequests(userId: string, limit = 10): Promise<T
   return rows.map(toTokenRequestView);
 }
 
-export async function getPaymentQr(): Promise<{ imageDataUrl: string | null }> {
+export async function getPaymentQr(): Promise<{ imageDataUrl: string | null; upiId: string; bankDetails: string }> {
   return getPaymentQrImage();
 }
 

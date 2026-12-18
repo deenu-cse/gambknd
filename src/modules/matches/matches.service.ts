@@ -22,7 +22,7 @@ const BUCKET_SORT: Record<MatchBucket, Record<string, 1 | -1>> = {
 };
 
 export async function listMatches(q: { bucket: MatchBucket; limit: number; source?: 'live' | 'replay'; seriesId?: string; teamKey?: string }): Promise<MatchSummaryView[]> {
-  const filter: Record<string, unknown> = { ...BUCKET_FILTER[q.bucket], ...(q.source === 'replay' ? {} : activeFeedFilter()) };
+  const filter: Record<string, unknown> = { ...BUCKET_FILTER[q.bucket], visible: { $ne: false }, ...(q.source === 'replay' ? {} : activeFeedFilter()) };
   if (q.source) filter.source = q.source;
   if (q.seriesId) filter.seriesId = new Types.ObjectId(q.seriesId);
   if (q.teamKey) filter['teams.key'] = q.teamKey;
@@ -31,6 +31,9 @@ export async function listMatches(q: { bucket: MatchBucket; limit: number; sourc
 }
 
 export async function getMatch(id: string): Promise<MatchLiveView> {
+  if (!Types.ObjectId.isValid(id)) throw AppError.notFound('Match');
+  const visible = await Match.exists({ _id: id, visible: { $ne: false } });
+  if (!visible) throw AppError.notFound('Match');
   const view = await getLiveView(id);
   if (!view) throw AppError.notFound('Match');
   return view;
@@ -38,7 +41,7 @@ export async function getMatch(id: string): Promise<MatchLiveView> {
 
 async function loadMatch(id: string) {
   if (!Types.ObjectId.isValid(id)) throw AppError.notFound('Match');
-  const m = await Match.findById(id).select('innings teams status format toss result').lean();
+  const m = await Match.findOne({ _id: id, visible: { $ne: false } }).select('innings teams status format toss result').lean();
   if (!m) throw AppError.notFound('Match');
   return m;
 }

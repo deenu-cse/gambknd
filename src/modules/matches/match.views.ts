@@ -31,6 +31,7 @@ export interface MatchSummaryView {
   result: MatchResult | null;
   bettingEnabled: boolean;
   featured: boolean;
+  visible: boolean;
   stale: boolean;
   lastSyncedAt: Date;
 }
@@ -78,7 +79,7 @@ export function inningsBrief(inn: Innings): InningsBrief {
 
 type MatchLike = Pick<
   IMatch,
-  '_id' | 'source' | 'title' | 'matchLabel' | 'seriesId' | 'seriesName' | 'format' | 'teams' | 'venue' | 'startTime' | 'startTimeConfirmed' | 'status' | 'statusText' | 'innings' | 'result' | 'bettingEnabled' | 'featured' | 'stale' | 'lastSyncedAt' | 'scheduledOvers' | 'toss' | 'currentState' | 'capabilities'
+  '_id' | 'source' | 'title' | 'matchLabel' | 'seriesId' | 'seriesName' | 'format' | 'teams' | 'venue' | 'startTime' | 'startTimeConfirmed' | 'status' | 'statusText' | 'innings' | 'result' | 'bettingEnabled' | 'featured' | 'visible' | 'stale' | 'lastSyncedAt' | 'scheduledOvers' | 'toss' | 'currentState' | 'capabilities'
 >;
 
 export function toSummary(m: MatchLike): MatchSummaryView {
@@ -99,6 +100,7 @@ export function toSummary(m: MatchLike): MatchSummaryView {
     result: m.result,
     bettingEnabled: m.bettingEnabled,
     featured: m.featured,
+    visible: m.visible !== false,
     stale: m.stale,
     lastSyncedAt: m.lastSyncedAt,
   };

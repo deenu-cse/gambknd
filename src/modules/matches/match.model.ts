@@ -95,6 +95,7 @@ export interface IMatch {
   penaltyMarks?: PenaltyMark[];
   bettingEnabled: boolean;
   featured: boolean;
+  visible: boolean;
   stale: boolean;
   lastSyncedAt: Date;
   startedAt: Date | null;
@@ -131,6 +132,7 @@ const matchSchema = new Schema<IMatch>(
     penaltyMarks: { type: Schema.Types.Mixed, default: undefined },
     bettingEnabled: { type: Boolean, default: true },
     featured: { type: Boolean, default: false },
+    visible: { type: Boolean, default: true },
     stale: { type: Boolean, default: false },
     lastSyncedAt: { type: Date, required: true },
     startedAt: { type: Date, default: null },
